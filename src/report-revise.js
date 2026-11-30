@@ -3,7 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const { LIMITS, SHAPE, limitsText, sliceProject, normalise, extractJson } = require('./generate');
-const { LIMITS: OVERVIEW_LIMITS, parseOverview } = require('./overview');
+const { LIMITS: OVERVIEW_LIMITS, parseOverview, monthlySummaryFields } = require('./overview');
 const { scrubDeep } = require('./scan');
 const { CLAIMS, withoutAgentQuotes } = require('./exchanges');
 
@@ -42,7 +42,7 @@ const MAX_WHERE_CHARS = 120;
 function cleanComments(comments) {
   return (Array.isArray(comments) ? comments : [])
     .map((c) => ({
-      where: String(scrubDeep(String(c?.where ?? ''))).replace(/s+/g, ' ').trim().slice(0, MAX_WHERE_CHARS),
+      where: String(scrubDeep(String(c?.where ?? ''))).replace(/\s+/g, ' ').trim().slice(0, MAX_WHERE_CHARS),
       text: cleanInstruction(c?.text)
     }))
     .filter((c) => c.text)
@@ -133,6 +133,7 @@ function buildRevisePrompt({ scope, instruction, comments, draft, key, evidence,
     const payload = {
       ...(period ? { period } : {}),
       overview: draft?.overview || null,
+      monthly: draft?.monthly || null,
       projects
     };
     return [
@@ -142,7 +143,8 @@ function buildRevisePrompt({ scope, instruction, comments, draft, key, evidence,
       '',
       '## Output format',
       'Reply with ONLY a JSON object, no code fences, no commentary:',
-      `{"overview": {"summary": string, "goal": string, "achievement": string}, "projects": [ /* changed projects only, each using ${SHAPE} with "id" on each example */ ]}`,
+      `{"overview": {"summary": string, "goal": string, "achievement": string}, "monthly": {"didntWork": [string], "nextMonth": [string], "interaction": string}, "projects": [ /* changed projects only, each using ${SHAPE} with "id" on each example */ ]}`,
+      'In monthly, return only the fields requested for the one-pager. For a revised list, return all its items, preserving unedited items in order.',
       'Omit "overview" if unchanged. Omit "projects" (or include only changed projects) if unchanged. Keep each "project" value equal to the project\'s exact name. Preserve each revised example\'s "id".',
       '',
       ...requestSection(request, reviewComments),
@@ -367,6 +369,20 @@ function parseRevision(text, { scope, draft, key, exchanges } = {}) {
           changed.push(`overview.${field}`);
         }
       }
+      appliedSomething = true;
+    }
+  }
+  if (raw.monthly && typeof raw.monthly === 'object' && !Array.isArray(raw.monthly)) {
+    const fields = monthlySummaryFields(raw.monthly);
+    for (const [field, value] of Object.entries(fields)) {
+      nextDraft.monthly ||= { didntWork: [], nextMonth: [], interaction: '' };
+      const prior = nextDraft.monthly[field];
+      nextDraft.monthly[field] = value;
+      if (Array.isArray(value)) {
+        for (let index = 0; index < Math.max(value.length, prior?.length || 0); index++) {
+          if (value[index] !== prior?.[index]) changed.push(`overview.${field}.${index}`);
+        }
+      } else if (value !== prior) changed.push(`overview.${field}`);
       appliedSomething = true;
     }
   }

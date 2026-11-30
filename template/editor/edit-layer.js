@@ -324,6 +324,9 @@
     if (kind === 'overview.summary') return 'Overview › Summary';
     if (kind === 'overview.goal') return 'Overview › Goal';
     if (kind === 'overview.achievement') return 'Overview › Achievement';
+    if (kind === 'overview.didntWork') return 'Monthly summary › What didn’t work';
+    if (kind === 'overview.nextMonth') return 'Monthly summary › Next month';
+    if (kind === 'overview.interaction') return 'Monthly summary › How I work with AI';
     if (kind === 'advice') return 'Advice';
     if (kind === 'prompting') return 'Prompting';
     var pLabel = 'Project ' + projName(anchor.k);
@@ -457,6 +460,7 @@
       '</div>' +
       (sub ? '<div class="ce-sub" id="ce-sub">' + sub + '</div>' : '') +
       banners;
+    refreshFloating();
   }
 
   function renderDrawer() {
@@ -502,15 +506,24 @@
     if (!panel || !targetEl || typeof targetEl.getBoundingClientRect !== 'function') return;
     var r = targetEl.getBoundingClientRect();
     if (!r) return;
+    var bottom = barHost.getBoundingClientRect?.()?.bottom;
+    var floor = Number.isFinite(bottom) ? Math.ceil(bottom) + 8 : 56;
     if (alignRight) {
-      panel.style.top = Math.max(56, Math.round(r.top + 4)) + 'px';
+      panel.style.top = Math.max(floor, Math.round(r.top + 4)) + 'px';
       panel.style.right = Math.max(12, Math.round((window.innerWidth || 900) - r.right + 8)) + 'px';
       panel.style.left = 'auto';
     } else {
-      panel.style.top = Math.max(56, Math.round(r.bottom + 6)) + 'px';
+      panel.style.top = Math.max(floor, Math.round(r.bottom + 6)) + 'px';
       panel.style.left = Math.max(12, Math.min(Math.round(r.left), Math.max(12, (window.innerWidth || 900) - 380))) + 'px';
     }
   }
+
+  function refreshFloating() {
+    if (hoverEl && !hoverEl.hidden) positionFloating(hoverEl, findAnchorElement(S.hoverAnchor), true);
+    if (popoverEl && !popoverEl.hidden) positionFloating(popoverEl, findAnchorElement(S.popover?.anchor), false);
+  }
+  window.addEventListener('scroll', refreshFloating);
+  window.addEventListener('resize', refreshFloating);
 
   function renderHoverBar(anchorEl) {
     if (!hoverEl) return;
@@ -769,7 +782,10 @@
     var field = el.getAttribute('data-edit');
     var k = el.getAttribute('data-k') || '';
     var i = el.getAttribute('data-i');
-    var originalText = el.textContent != null ? String(el.textContent) : readField(field, k, i);
+    var displayedText = el.textContent != null ? String(el.textContent) : readField(field, k, i);
+    var timeField = field === 'example.withAI' || field === 'example.withoutAI';
+    var originalText = timeField ? readField(field, k, i) || displayedText : displayedText;
+    if (timeField) el.textContent = originalText;
 
     try {
       el.setAttribute('contenteditable', 'plaintext-only');
@@ -780,7 +796,7 @@
       try { el.setAttribute('contenteditable', 'true'); } catch (err2) {}
     }
 
-    S.activeEdit = { el: el, field: field, k: k, i: i, originalText: originalText, committing: false };
+    S.activeEdit = { el: el, field: field, k: k, i: i, originalText: originalText, displayedText: displayedText, committing: false };
     showWordCount(el, field, originalText);
     if (typeof el.focus === 'function') el.focus();
   }
@@ -804,7 +820,7 @@
     S.activeEdit = null;
 
     if (next === prev) {
-      active.el.textContent = active.originalText;
+      active.el.textContent = active.displayedText;
       return;
     }
 
@@ -822,7 +838,7 @@
     var active = S.activeEdit;
     if (!active) return;
     S.activeEdit = null;
-    active.el.textContent = active.originalText;
+    active.el.textContent = active.displayedText;
     if (active.el.removeAttribute) active.el.removeAttribute('contenteditable');
     removeWordCount();
     if (typeof active.el.blur === 'function') active.el.blur();

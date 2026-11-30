@@ -148,6 +148,16 @@ function extractObject(text) {
   return j;
 }
 
+function monthlySummaryFields(value) {
+  const fields = {};
+  for (const field of ['didntWork', 'nextMonth']) {
+    if (Array.isArray(value[field])) fields[field] = value[field].filter((item) => typeof item === 'string')
+      .map((item) => clip(item, 22)).filter(Boolean).slice(0, 3);
+  }
+  if (typeof value.interaction === 'string') fields.interaction = clip(value.interaction, 25);
+  return fields;
+}
+
 function parseOverview(text, { prompting = false, prompts = 0 } = {}) {
   try {
     const j = extractObject(text);
@@ -157,11 +167,9 @@ function parseOverview(text, { prompting = false, prompts = 0 } = {}) {
       out[k] = clip(j[k], LIMITS[k]);
       if (!out[k]) return null;
     }
-    for (const field of ['didntWork', 'nextMonth']) {
-      if (Array.isArray(j[field])) out[field] = j[field].filter((item) => typeof item === 'string')
-        .map((item) => clip(item, 22)).filter(Boolean).slice(0, 3);
-    }
-    if (typeof j.interaction === 'string' && j.interaction.trim()) out.interaction = clip(j.interaction, 25);
+    const monthly = monthlySummaryFields(j);
+    if (!monthly.interaction) delete monthly.interaction;
+    Object.assign(out, monthly);
     if (prompting) {
       if (typeof j.promptingSummary !== 'string' || !j.promptingSummary.trim()) return null;
       out.promptingSummary = clip(j.promptingSummary, 85);
@@ -197,4 +205,4 @@ async function generateOverview({ entry, run, model = 'sonnet', effort = 'high',
   }
 }
 
-module.exports = { buildEntry, buildDeepEntry, parseOverview, generateOverview, LIMITS };
+module.exports = { buildEntry, buildDeepEntry, parseOverview, monthlySummaryFields, generateOverview, LIMITS };

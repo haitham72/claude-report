@@ -1,74 +1,191 @@
 'use strict';
 
-// Records media/marketplace/report.gif: the demo report in a plain window, held at the top, scrolled to the
-// projects, one project opened, then scrolled to Advice. Every frame is a headless Chrome screenshot, so the
-// motion is deterministic. Needs design/demo-report.html (run `DEMO=1 node design/build-preview.js` first),
-// Chrome or Edge, and ffmpeg on PATH.
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const { execFile, execFileSync } = require('child_process');
+// Capture the real report and editor from fixtures. The demo host simulates the
+// editor's local preview and Sonnet response without connecting to an account.
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const { spawn, execFileSync } = require('node:child_process');
+const { setTimeout: delay } = require('node:timers/promises');
+const { pathToFileURL } = require('node:url');
+const { findBrowser } = require('../src/export');
+const { buildEditorHtml, buildPreview, buildViewHtml } = require('../src/report-edit-panel');
+const { defaultPeriodLabel, defaultTitle, toDraft } = require('../src/report-editor');
+const { toDocument } = require('../src/report-document');
+const { parseRevision } = require('../src/report-revise');
+const { marketplaceReport } = require('./demo-data');
 
-const W = 820, H = 540, SCALE = 1.5, FPS = 12;
-const CHROME = [
-  'C:/Program Files/Google/Chrome/Application/chrome.exe',
-  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
-  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  '/usr/bin/google-chrome', '/usr/bin/chromium'
-].find((p) => fs.existsSync(p));
-if (!CHROME) throw new Error('Chrome or Edge not found');
+const WIDTH = 1000, HEIGHT = 630, FPS = 10;
+const output = path.join(__dirname, '..', 'media', 'marketplace', 'report.gif');
+const stills = path.join(__dirname, 'samples', 'marketplace');
+const json = (value) => JSON.stringify(value).replace(/</g, '\\u003c');
 
-const here = __dirname;
-const report = path.join(here, 'demo-report.html');
-if (!fs.existsSync(report)) throw new Error('Run DEMO=1 node design/build-preview.js first');
-
-// The report reads its frame from the hash: scroll from one section to another by t, optionally with the first project open.
-const driver = `<style>html{scrollbar-width:none}::-webkit-scrollbar{display:none}*{transition:none!important;animation:none!important}</style><script>(function () {
-  document.documentElement.setAttribute('data-theme', 'dark');
-  var t = document.getElementById('theme'); if (t) t.value = 'dark';
-  var q = new URLSearchParams(location.hash.slice(1));
-  if (q.get('open') === '1') { var d = document.querySelector('#projects details.proj'); if (d) d.open = true; }
-  var nav = document.querySelector('nav.sections');
-  var at = function (id) { if (id === 'top') return 0; var el = document.getElementById(id); return el ? el.getBoundingClientRect().top + scrollY - (nav ? nav.offsetHeight : 0) - 12 : 0; };
-  var k = +q.get('t') || 0, e = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
-  scrollTo(0, at(q.get('from') || 'top') + (at(q.get('to') || 'top') - at(q.get('from') || 'top')) * e);
-})();</script>`;
-const html = fs.readFileSync(report, 'utf8');
-const end = html.lastIndexOf('</html>');
-fs.writeFileSync(path.join(here, 'gif-report.html'), html.slice(0, end) + driver + html.slice(end));
-
-fs.writeFileSync(path.join(here, 'gif-frame.html'), `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=${W}"><title>Report GIF frame</title><style>
-*{box-sizing:border-box;margin:0}html,body{width:${W}px;height:${H}px;overflow:hidden;background:#111113}
-.win{position:absolute;left:28px;top:24px;right:28px;bottom:0;border:1px solid #2c2c31;border-bottom:0;border-radius:14px 14px 0 0;overflow:hidden;background:#0e0e10}
-.bar{height:30px;display:flex;align-items:center;gap:7px;padding-left:14px;background:#18181b;border-bottom:1px solid #2c2c31}.bar i{width:10px;height:10px;border-radius:50%;background:#3a3a3c}
-iframe{display:block;width:100%;height:calc(100% - 30px);border:0}</style></head>
-<body><div class="win"><div class="bar"><i></i><i></i><i></i></div><iframe id="f"></iframe></div>
-<script>document.getElementById('f').src = 'gif-report.html' + location.hash;</script></body></html>`);
-
-// [seconds, from, to, open]: holds have from === to.
-const SCRIPT = [[1.6, 'top', 'top', 0], [1.8, 'top', 'projects', 0], [0.6, 'projects', 'projects', 0], [2.2, 'projects', 'projects', 1], [1.8, 'projects', 'advice', 1], [2.4, 'advice', 'advice', 1]];
-const frames = [];
-for (const [sec, from, to, open] of SCRIPT) {
-  const n = Math.round(sec * FPS);
-  for (let i = 0; i < n; i++) frames.push(from === to ? { from, to, t: 0, open } : { from, to, t: i / (n - 1), open });
+function demoPage(html) {
+  return toDocument('<script>window.demoMessages = []; window.acquireVsCodeApi = () => ({ ' +
+    'postMessage: message => window.demoMessages.push(message), setState() {}, getState() { return null; } });</script>' +
+    html + '<style>html{scrollbar-width:none}*{transition:none!important;animation:none!important}.ce-pin{pointer-events:auto}.theme{display:none!important}</style>');
 }
 
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'report-gif-'));
-const url = (f) => 'file:///' + path.join(here, 'gif-frame.html').replace(/\\/g, '/') + `#from=${f.from}&to=${f.to}&t=${f.t.toFixed(4)}&open=${f.open}`;
-const shoot = (f, i, slot) => new Promise((resolve, reject) => execFile(CHROME, ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--allow-file-access-from-files',
-  `--force-device-scale-factor=${SCALE}`, `--window-size=${W},${H}`, '--virtual-time-budget=1500', `--user-data-dir=${path.join(dir, 'p' + slot)}`,
-  `--screenshot=${path.join(dir, String(i).padStart(4, '0') + '.png')}`, url(f)], (err) => err ? reject(err) : resolve()));
+async function connect(profile) {
+  let target;
+  for (let i = 0; i < 100 && !target; i++) {
+    try {
+      const port = (await fs.readFile(path.join(profile, 'DevToolsActivePort'), 'utf8')).split(/\r?\n/)[0];
+      const list = await fetch(`http://127.0.0.1:${port}/json/list`).then((response) => response.json());
+      target = list.find(({ type }) => type === 'page');
+    } catch { await delay(100); }
+  }
+  if (!target) throw new Error('The browser did not open a capture page.');
+  const socket = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => {
+    socket.addEventListener('open', resolve, { once: true });
+    socket.addEventListener('error', reject, { once: true });
+  });
+  let id = 0;
+  const pending = new Map();
+  const events = new Map();
+  socket.addEventListener('message', ({ data }) => {
+    const message = JSON.parse(data);
+    const request = pending.get(message.id);
+    if (request) {
+      pending.delete(message.id);
+      if (message.error) request.reject(new Error(message.error.message));
+      else request.resolve(message.result);
+    } else if (events.has(message.method)) {
+      events.get(message.method)();
+      events.delete(message.method);
+    }
+  });
+  const call = (method, params = {}) => new Promise((resolve, reject) => {
+    pending.set(++id, { resolve, reject });
+    socket.send(JSON.stringify({ id, method, params }));
+  });
+  async function evaluate(expression) {
+    const result = await call('Runtime.evaluate', { expression, returnByValue: true });
+    if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
+    return result.result.value;
+  }
+  return { socket, call, evaluate, on: (event) => new Promise((resolve) => events.set(event, resolve)) };
+}
 
-(async () => {
-  // Identical held frames are shot once and copied.
-  const key = (f) => `${f.from}|${f.to}|${f.t.toFixed(4)}|${f.open}`;
-  const first = new Map();
-  const todo = frames.map((f, i) => ({ f, i })).filter(({ f, i }) => !first.has(key(f)) && first.set(key(f), i));
-  for (let k = 0; k < todo.length; k += 4) await Promise.all(todo.slice(k, k + 4).map(({ f, i }, slot) => shoot(f, i, slot)));
-  frames.forEach((f, i) => { const src = first.get(key(f)); if (src !== i) fs.copyFileSync(path.join(dir, String(src).padStart(4, '0') + '.png'), path.join(dir, String(i).padStart(4, '0') + '.png')); });
-  const out = path.join(here, '..', 'media', 'marketplace', 'report.gif');
-  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', String(FPS), '-i', path.join(dir, '%04d.png'),
-    '-vf', 'split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle', out]);
-  fs.rmSync(dir, { recursive: true, force: true });
-  console.log(`written media/marketplace/report.gif (${frames.length} frames, ${(fs.statSync(out).size / 1e6).toFixed(1)} MB)`);
-})();
+async function record(browser, dir) {
+  const { call, evaluate, on } = browser;
+  const data = marketplaceReport();
+  const draft = toDraft(data);
+  const ctx = { record: { data, metadata: {} }, profiles: {} };
+  const send = (message) => evaluate(`window.dispatchEvent(new MessageEvent('message', {data:${json(message)}}))`);
+  const action = (selector, expression) => evaluate(`(() => {
+    const el = document.querySelector(${json(selector)});
+    if (!el) throw new Error(${json('Missing element: ' + selector)});
+    ${expression}
+  })()`);
+  const click = (selector) => action(selector, 'el.click();');
+  const messages = () => evaluate('window.demoMessages.splice(0)');
+  const navigate = async (file, html) => {
+    const target = path.join(dir, file);
+    await fs.writeFile(target, demoPage(html));
+    const loaded = on('Page.loadEventFired');
+    await call('Page.navigate', { url: pathToFileURL(target).href });
+    await loaded;
+    await action('#theme', "el.value='light';el.dispatchEvent(new Event('change'));");
+  };
+  const frameFile = (i) => path.join(dir, String(i).padStart(4, '0') + '.png');
+  let frame = 0;
+  async function capture(seconds, still) {
+    const { data: png } = await call('Page.captureScreenshot', { format: 'png' });
+    const bytes = Buffer.from(png, 'base64');
+    const first = frameFile(frame++);
+    await fs.writeFile(first, bytes);
+    if (still) await fs.writeFile(path.join(stills, still + '.png'), bytes);
+    for (let i = 1; i < Math.round(seconds * FPS); i++) await fs.copyFile(first, frameFile(frame++));
+  }
+  async function scrollToSection(selector, top, frames = 14) {
+    const from = await evaluate('scrollY');
+    const target = await action(selector, 'return el.getBoundingClientRect().top + scrollY;');
+    const to = Math.max(0, target - top);
+    for (let i = 1; i <= frames; i++) {
+      const t = i / frames;
+      await evaluate(`scrollTo(0,${from + (to - from) * (t * t * (3 - 2 * t))})`);
+      await capture(1 / FPS);
+    }
+  }
+
+  await call('Page.enable');
+  await call('Emulation.setDeviceMetricsOverride', { width: WIDTH, height: HEIGHT, deviceScaleFactor: 1, mobile: false });
+  await navigate('view.html', buildViewHtml(data));
+  assert.equal(await evaluate('document.getElementById("appendix").open'), false);
+  await capture(1.6, '01-one-pager');
+  await scrollToSection('#appendix', 345);
+  await capture(0.7, '02-details-closed');
+  await click('#appendix > summary');
+  assert.equal(await evaluate('document.getElementById("appendix").open'), true);
+  await scrollToSection('#appendix', 70, 8);
+  await capture(1.6, '03-details-open');
+  await click('#cr-edit');
+  assert.ok((await messages()).some(({ cmd }) => cmd === 'edit'));
+
+  await navigate('edit.html', buildEditorHtml(data));
+  await send({ type: 'init', month: data.month, run: 'marketplace-demo', data, draft,
+    info: { defaultTitle: defaultTitle(), defaultPeriodLabel: defaultPeriodLabel(data), projects: {} } });
+  await send({ type: 'askInfo', available: true, modelLabel: 'Sonnet' });
+  const inlineField = '[data-edit="overview.didntWork"][data-i="0"]';
+  const commentAnchor = '[data-anchor="overview.nextMonth"][data-i="1"]';
+  await scrollToSection(inlineField, 230, 8);
+  await click(inlineField);
+  assert.equal(await evaluate('document.activeElement.isContentEditable'), true);
+  await capture(1.2, '04-edit-text');
+  await evaluate(`document.activeElement.textContent = 'The first gallery patch broke swipe on mobile.';
+    document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key:'Enter', bubbles:true }));`);
+  const preview = (await messages()).find(({ cmd }) => cmd === 'preview');
+  assert.ok(preview);
+  await send({ type: 'preview', ...buildPreview(ctx, preview.draft) });
+  await action(commentAnchor, "el.dispatchEvent(new MouseEvent('mouseover',{bubbles:true}));");
+  await click('[data-ce="comment"]');
+  await action('#ce-comment-text', 'el.value = "Clarify that the retry check uses replayed webhook events.";');
+  await capture(1.6, '05-comment');
+  await click('[data-ce="saveComment"]');
+  await capture(1.3, '06-apply-with-sonnet');
+  await click('#ce-btn-apply');
+  const ask = (await messages()).find(({ cmd }) => cmd === 'ask');
+  assert.equal(ask.comments.length, 1);
+  await capture(0.6);
+  const nextMonth = [ask.draft.monthly.nextMonth[0], 'Test retries by replaying webhook events.'];
+  const revised = parseRevision(JSON.stringify({ monthly: { nextMonth } }), { scope: 'report', draft: ask.draft });
+  assert.deepEqual(revised.changed, ['overview.nextMonth.1']);
+  await send({ type: 'askResult', ...revised, ...buildPreview(ctx, revised.draft) });
+  const overlaps = await evaluate(`(() => {
+    const hover = document.getElementById('ce-hover');
+    return !hover.hidden && hover.getBoundingClientRect().top < document.getElementById('ce-bar-host').getBoundingClientRect().bottom;
+  })()`);
+  assert.equal(overlaps, false, 'Hover toolbar overlaps the sticky edit bar');
+  await capture(1.8, '07-comment-applied');
+  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', String(FPS), '-i', frameFile('%04d'),
+    '-vf', 'split[a][b];[a]palettegen=max_colors=160:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle', output],
+  { stdio: 'inherit', windowsHide: true });
+  console.log(`Wrote report.gif with ${frame} frames and seven review stills.`);
+}
+
+async function main() {
+  const executable = findBrowser({ which: (name) => {
+    try { return execFileSync('which', [name], { encoding: 'utf8' }).trim(); } catch { return null; }
+  } });
+  if (!executable) throw new Error('Chrome or Edge was not found.');
+  await fs.mkdir(stills, { recursive: true });
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'report-gif-'));
+  const profile = path.join(dir, 'profile');
+  const child = spawn(executable, ['--headless=new', '--disable-gpu', '--no-first-run', '--remote-debugging-port=0',
+    '--user-data-dir=' + profile, 'about:blank'], { stdio: 'ignore', windowsHide: true });
+  let browser;
+  try {
+    browser = await connect(profile);
+    await record(browser, dir);
+    await Promise.race([browser.call('Browser.close'), delay(1000)]);
+  } finally {
+    browser?.socket.close();
+    if (child.exitCode === null) child.kill();
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 });
+  }
+}
+
+main().catch((error) => { console.error(error); process.exitCode = 1; });

@@ -34,13 +34,12 @@ h2{margin:0;font-size:12px;font-weight:700;letter-spacing:.07em;text-transform:u
 .kpi{padding:12px 14px}
 .kpi b{display:block;font-size:24px;line-height:1.15;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
 .kpi span{display:block;color:var(--sec);font-size:12.5px}
+.kpi-delta{display:block;margin-top:2px;font-style:normal;font-size:11.5px;font-weight:600}
+.kpi-delta.up{color:var(--ok)}
+.kpi-delta.down{color:var(--warn)}
 .ov-row{display:grid;grid-template-columns:104px 1fr;gap:4px 16px;padding:14px 16px;margin:10px;border-radius:10px;border:1px solid var(--line)}
 .ov-row dt{color:var(--sec);font-size:12.5px;font-weight:600}
-.ov-summary{background:linear-gradient(135deg,#eaf2ff,#f8fbff);border-color:#d3e3fb}.ov-summary dt{color:#2f5fb3}
-.ov-goal{background:linear-gradient(135deg,#f1ecff,#fbf9ff);border-color:#e0d6fa}.ov-goal dt{color:#6a46b8}
-.ov-achievement{background:linear-gradient(135deg,#e8f7ee,#f8fcf9);border-color:#cfeedb}.ov-achievement dt{color:#22794a}
-@media screen and (prefers-color-scheme:dark){:root:not([data-theme="light"]) .ov-summary{background:linear-gradient(135deg,#17233a,#18181b);border-color:#24365a}:root:not([data-theme="light"]) .ov-summary dt{color:#8fb6ff}:root:not([data-theme="light"]) .ov-goal{background:linear-gradient(135deg,#221a38,#18181b);border-color:#352a58}:root:not([data-theme="light"]) .ov-goal dt{color:#b9a2ff}:root:not([data-theme="light"]) .ov-achievement{background:linear-gradient(135deg,#142a1e,#18181b);border-color:#21452f}:root:not([data-theme="light"]) .ov-achievement dt{color:#7fd8a0}}
-@media screen{:root[data-theme="dark"] .ov-summary{background:linear-gradient(135deg,#17233a,#18181b);border-color:#24365a}:root[data-theme="dark"] .ov-summary dt{color:#8fb6ff}:root[data-theme="dark"] .ov-goal{background:linear-gradient(135deg,#221a38,#18181b);border-color:#352a58}:root[data-theme="dark"] .ov-goal dt{color:#b9a2ff}:root[data-theme="dark"] .ov-achievement{background:linear-gradient(135deg,#142a1e,#18181b);border-color:#21452f}:root[data-theme="dark"] .ov-achievement dt{color:#7fd8a0}}
+.ov-row{background:var(--fill);border-inline-start:3px solid var(--trim)}.ov-row dt{color:var(--accent)}
 @media print{.ov-row{background:none!important;margin:6px 0}}
 .ov-row dd{margin:0;font-size:15px}
 .outcome{margin:6px 0 0;font-size:12.5px;color:var(--sec)}
@@ -147,10 +146,24 @@ q{quotes:"\201C" "\201D";font-style:italic}
 .month-page .summary-card{padding:12px 14px;min-width:0}
 .numbered{display:flex;align-items:center;gap:8px;font-size:16px;letter-spacing:0;text-transform:none;color:var(--fg);margin-bottom:8px}
 .numbered span{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--num);color:var(--num-ink);font-size:12px}
-.summary-categories{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:0;padding:0;list-style:none}
-.summary-categories li{background:var(--fill);border-radius:7px;padding:5px 7px;font-size:12px}
+.summary-categories{display:flex;flex-wrap:wrap;gap:5px;margin:0;padding:0;list-style:none}
+.summary-categories li{display:flex;align-items:center;gap:6px;background:var(--fill);border-radius:7px;padding:4px 7px;font-size:12px}
+.category-projects{display:flex;align-items:center;flex-wrap:wrap;gap:3px}
+.category-projects i{width:7px;height:7px;border-radius:50%;background:var(--pc)}
+.projects-strip{display:grid;gap:2px;margin:7px 0 0;padding:0;list-style:none;color:var(--sec);font-size:11px}
+.projects-strip li{display:grid;grid-template-columns:8px minmax(0,118px) 62px minmax(0,1fr);align-items:center;gap:7px;min-width:0}
+.projects-strip li>b,.projects-strip li>:last-child{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.projects-strip .dot{width:7px;height:7px}
+.projects-strip .project-overflow{display:none}
+.projects-strip a{text-decoration:none}
+.projects-strip a:hover{text-decoration:underline}
+.summary-footer,.status-legend{color:var(--sec);font-size:11px;margin:4px 0 0}
+.summary-footer{border-top:1px solid var(--line);padding-top:5px}
+.speed-bars{display:grid;gap:2px;width:70px;max-width:100%;margin-top:4px}
+.speed-bars i{height:3px;background:var(--other);border-radius:2px}
+.speed-bars i+i{background:var(--pc)}
+.speed-label{color:var(--sec);font-size:10px}
 .project-tag{display:inline-block;margin:2px 4px 0 0;padding:0 5px;border-inline-start:2px solid var(--pc);border-radius:4px;background:color-mix(in srgb,var(--pc) 13%,var(--card));color:var(--fg);font-size:11px;overflow-wrap:anywhere}
-.project-overflow{display:none}
 .summary-notes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .summary-notes ul{padding-left:18px;margin:0}
 .summary-notes li+li{margin-top:4px}
@@ -180,11 +193,11 @@ body{background:#fff;print-color-adjust:exact;-webkit-print-color-adjust:exact}
 .masthead{margin-bottom:10px;padding:15px 18px 18px}
 .masthead h1{font-size:34px}
 .month-page{gap:7px;font-size:12px}
+.month-page .kpi b{font-size:21px}
 .month-page .summary-card{padding:8px 11px}
 .summary-categories li{font-size:11px}
-.summary-categories .project-tag:nth-child(n+5){display:none}
-.summary-categories .project-tag{max-width:100%;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;vertical-align:bottom}
-.project-overflow{display:inline;font-size:10px;color:var(--sec)}
+.projects-strip li:nth-child(n+9):not(.project-overflow){display:none}
+.projects-strip .project-overflow{display:block}
 .summary-notes{gap:7px}
 .appendix:not([data-print-details]){display:none}
 .appendix{break-before:page;break-inside:auto!important;margin:0;border:0;background:transparent}
@@ -234,7 +247,8 @@ section.block{margin-top:18px}
     return ' data-anchor="' + esc(kind) + '"' + (k != null && k !== '' ? ' data-k="' + esc(k) + '"' : '') + (i != null && i !== '' ? ' data-i="' + esc(String(i)) + '"' : '');
   };
   var human = function (n) { return n >= 1e9 ? (n / 1e9).toFixed(1).replace('.0', '') + 'B' : n >= 1e6 ? (Math.round(n / 1e5) / 10) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'K' : String(n || 0); };
-  var hrs = function (h) { return h < 1 ? Math.round(h * 60) + ' min' : (Math.round(h * 10) / 10) + ' h'; };
+  var hourLabel = function (value) { return value.toFixed(1) + ' h'; };
+  var timeText = function (value) { return Number.isFinite(value) ? hourLabel(value) : ''; };
   var plural = function (n, one, many) { return n + ' ' + (n === 1 ? one : (many || one + 's')); };
   var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   var shortDay = function (d) { var p = d.split('-'); return +p[2] + ' ' + MONTHS[+p[1] - 1]; };
@@ -345,6 +359,9 @@ section.block{margin-top:18px}
     var summary = onePage(D, evidenceStatus);
     var byKey = new Map(projects.map(function (p) { return [projectKey(p), p]; }));
     var tag = function (p) { return '<span class="project-tag" ' + pc(p) + '>' + esc(p.name) + '</span>'; };
+    var timeCell = function (field, entry, hours) {
+      return editSpan('example.' + field, entry.projectKey, entry.exampleIndex, timeText(hours));
+    };
     var card = function (number, title, content) {
       return '<section class="card summary-card"><h2 class="numbered"><span aria-hidden="true">' + number + '</span>' + title + '</h2>' + content + '</section>';
     };
@@ -352,50 +369,77 @@ section.block{margin-top:18px}
       if (!values.length && !EDIT) return '<p class="muted">' + empty + '</p>';
       var shown = EDIT ? Array.from({length: 3}, function (_, i) { return values[i] || ''; }) : values;
       return '<ul>' + shown.map(function (value, index) {
-        return '<li>' + editSpan('overview.' + field, null, index, EDIT ? value : cleanLine(value, 22)) + '</li>';
+        return '<li' + anchorAttr('overview.' + field, null, index) + '>' + editSpan('overview.' + field, null, index, EDIT ? value : cleanLine(value, 22)) + '</li>';
       }).join('') + '</ul>';
     };
+    // The month-over-month change sits on the tile a reader looks at first; the footnote keeps the detail.
+    var prevSaved = summary.timedTotal && D.previousMonth && Number.isFinite(D.previousMonth.saved) ? D.previousMonth.saved : null;
+    var savedDelta = prevSaved == null ? '' : (function () {
+      var diff = summary.saved - prevSaved;
+      var up = diff >= 0;
+      var month = String(D.previousMonth.label || '').split(' ')[0].slice(0, 3);
+      return '<em class="kpi-delta ' + (up ? 'up' : 'down') + '">' + (up ? '▲ ' : '▼ ') + hourLabel(Math.abs(diff)) + (month ? ' vs ' + esc(month) : '') + '</em>';
+    })();
     var kpis = [
-      [summary.timedTotal ? hrs(summary.saved) : '—', 'Estimated time saved'],
+      [summary.timedTotal ? hourLabel(summary.saved) : '—', 'Estimated time saved', savedDelta],
       [summary.timedTotal, 'Timed examples'],
       [projects.length, 'Projects'],
-      [activeDays, 'Active days']
+      [activeDays + ' of ' + arr(D.days).length + ' days', 'Active days']
     ];
     function cleanLine(text, words) {
       var parts = String(text || '').trim().split(/\s+/);
       return parts.length > words ? parts.slice(0, words).join(' ') + '…' : parts.join(' ');
     }
     var categoryRows = summary.usedFor.map(function (entry) {
-      return '<li><b>' + entry.category + ' · ' + entry.count + '</b><div>' + entry.projects.map(function (key) { return tag(byKey.get(key)); }).join('') +
-        (entry.projects.length > 4 ? '<span class="project-overflow">+' + (entry.projects.length - 4) + ' projects</span>' : '') + '</div></li>';
+      var names = entry.projects.map(function (key) { return byKey.get(key).name; }).join(', ');
+      var dots = entry.projects.slice(0, TOP).map(function (key) { return '<i ' + pc(byKey.get(key)) + '></i>'; }).join('');
+      return '<li' + (names ? ' title="' + esc(names) + '"' : '') + '><b>' + entry.category + ' · ' + entry.count + '</b>' +
+        (names ? '<span class="category-projects" aria-label="' + esc(names) + '">' + dots + '</span>' : '') + '</li>';
     });
+    var strip = projects.length ? '<ul class="projects-strip" aria-label="Projects">' + projects.map(function (p) {
+      var name = p.report ? '<a href="#' + slug(projectKey(p)) + '">' + esc(p.name) + '</a>' : esc(p.name);
+      var days = arr(D.days).filter(function (day) { return dayActive(p, day); }).length;
+      var note = esc(p.report?.summary || 'No project summary');
+      return '<li ' + pc(p) + '><i class="dot" aria-hidden="true"></i><b>' + name + '</b><span>' + plural(days, 'day') + '</span><span title="' + note + '">' + note + '</span></li>';
+    }).join('') + (projects.length > 8 ? '<li class="project-overflow">+' + (projects.length - 8) + ' more projects</li>' : '') + '</ul>' : '';
     var top = summary.topExamples.map(function (entry) {
-      var e = entry.example, key = entry.projectKey, index = entry.exampleIndex;
+      var e = entry.example, project = byKey.get(entry.projectKey);
       var label = STATUS[entry.status] || 'Status unavailable';
-      var estimate = e.timeSource === 'estimated' ? '<small>AI estimate</small>' : '';
+      var source = { estimated: 'AI estimate', reported: 'Self-reported' }[e.timeSource] || 'Source unavailable';
       var evidence = cleanLine(e.basis, 16);
-      return '<tr><td><b>' + esc(cleanLine(e.task, 18)) + '</b><small>' + tag(byKey.get(key)) + esc(evidence) + '</small></td>' +
-        '<td>' + editSpan('example.withoutAI', key, index, e.withoutAI || hrs(e.a)) + '</td>' +
-        '<td>' + editSpan('example.withAI', key, index, e.withAI || hrs(e.b)) + '</td><td class="saved"><b>' +
-        (entry.saved < 0 ? '−' : '') + hrs(Math.abs(entry.saved)) + '</b></td><td><span class="chip ' + (entry.status || '') + '">' + label + '</span>' + estimate + '</td></tr>';
+      var max = Math.max(e.a, e.b, 0.01);
+      var bars = '<span class="speed-bars" aria-hidden="true" ' + pc(project) + '><i style="width:' +
+        (e.a / max * 100).toFixed(0) + '%"></i><i style="width:' + (e.b / max * 100).toFixed(0) + '%"></i></span>';
+      var speed = e.a === e.b ? 'Same duration' : Math.min(e.a, e.b) === 0 ? 'Zero-hour comparison' :
+        Number((Math.max(e.a, e.b) / Math.min(e.a, e.b)).toFixed(1)) + '× ' + (e.a > e.b ? 'faster' : 'slower');
+      return '<tr><td><b>' + esc(cleanLine(e.task, 18)) + '</b><small>' + tag(project) + esc(evidence) + '</small></td>' +
+        '<td>' + timeCell('withoutAI', entry, e.a) + '</td><td>' + timeCell('withAI', entry, e.b) + '</td><td class="saved"><b>' +
+        (entry.saved < 0 ? '−' : '') + hourLabel(Math.abs(entry.saved)) + '</b>' + bars + '<small class="speed-label">' + speed +
+        '</small></td><td><span class="chip ' + (entry.status || '') + '">' + label + '</span><small>' + source + '</small></td></tr>';
     }).join('');
     var missing = Array.from({length: 3 - summary.topExamples.length}, function (_, index) {
       var entry = summary.missingTimes[index];
       if (!EDIT || !entry) return '<tr><td colspan="5" class="muted">Add time for another example.</td></tr>';
       return '<tr><td><b>' + esc(entry.example.task) + '</b><small>' + tag(byKey.get(entry.projectKey)) + '</small></td>' +
-        '<td>' + editSpan('example.withoutAI', entry.projectKey, entry.exampleIndex, entry.example.withoutAI || '') + '</td>' +
-        '<td>' + editSpan('example.withAI', entry.projectKey, entry.exampleIndex, entry.example.withAI || '') + '</td><td colspan="2" class="muted">Add time</td></tr>';
+        '<td>' + timeCell('withoutAI', entry, entry.example.a) + '</td>' +
+        '<td>' + timeCell('withAI', entry, entry.example.b) + '</td><td colspan="2" class="muted">Add time</td></tr>';
     }).join('');
+    var trend = summary.timedTotal && Number.isFinite(D.previousMonth?.saved) ?
+      '<p class="summary-footer">Previous month (' + esc(D.previousMonth.label) + ') · ' + hourLabel(D.previousMonth.saved) +
+      ' estimated saved · ' + (summary.saved >= D.previousMonth.saved ? '+' : '−') + hourLabel(Math.abs(summary.saved - D.previousMonth.saved)) + ' change</p>' : '';
     return '<section class="month-page" aria-label="Monthly summary"><div class="kpis">' + kpis.map(function (tile) {
-      return '<div class="card kpi"><b>' + tile[0] + '</b><span>' + tile[1] + '</span></div>';
+      return '<div class="card kpi"><b>' + tile[0] + '</b><span>' + tile[1] + '</span>' + (tile[2] || '') + '</div>';
     }).join('') + '</div>' +
-      card(1, 'What AI was used for', '<ul class="summary-categories">' + categoryRows.join('') + '</ul>') +
-      card(2, 'Top 3 timed examples', '<div class="scroll"><table class="wins"><thead><tr><th scope="col">Task and evidence</th><th scope="col">Without AI (est.)</th><th scope="col">With AI</th><th scope="col">Saved</th><th scope="col">Status</th></tr></thead><tbody>' + top + missing + '</tbody></table></div>') +
+      card(1, 'What AI was used for', '<ul class="summary-categories">' + categoryRows.join('') + '</ul>' + strip) +
+      card(2, 'Top 3 timed examples', '<div class="scroll"><table class="wins"><thead><tr><th scope="col">Task and evidence</th><th scope="col">Without AI</th><th scope="col">With AI</th><th scope="col">Saved</th><th scope="col">Status / time source</th></tr></thead><tbody>' + top + missing + '</tbody></table></div>' +
+        '<p class="status-legend">Verified · check or confirmation. Recorded · change logged. Bars · without AI, then with AI.</p>') +
       '<div class="summary-notes">' + card(3, 'What didn’t work', items('didntWork', summary.didntWork, 'No issues recorded.')) +
       card(4, 'Next month', items('nextMonth', summary.nextMonth, 'No next steps recorded.')) + '</div>' +
-      (summary.interaction || EDIT ? '<p class="summary-note"><b>How I work with AI</b>' + editSpan('overview.interaction', null, null, summary.interaction) + '</p>' : '') +
-      '</section>';
+      (summary.interaction || EDIT ? '<p class="summary-note"' + anchorAttr('overview.interaction') + '><b>How I work with AI</b> ' + editSpan('overview.interaction', null, null, summary.interaction) + '</p>' : '') +
+      trend + '<footer class="summary-footer">Time savings compare the estimated effort without AI with the time with AI.</footer></section>';
   }
+
+  function dayActive(p, day) { return p.daily?.[day] > 0 || p.dailyTurns?.[day] > 0; }
 
   function render(D) {
     var appendixOpen = document.getElementById('appendix')?.open;
@@ -415,7 +459,7 @@ section.block{margin-top:18px}
     });
 
     var days = arr(D.days);
-    var activeDays = days.filter(function (day) { return P.some(function (p) { return (p.daily && p.daily[day] > 0) || (p.dailyTurns && p.dailyTurns[day] > 0); }); }).length;
+    var activeDays = days.filter(function (day) { return P.some(function (p) { return dayActive(p, day); }); }).length;
     var commits = P.reduce(function (s, p) { return s + (p.git ? p.git.count || 0 : 0); }, 0);
     var parts = { input: 0, output: 0, cacheRead: 0, cacheCreate: 0 }, hasParts = false;
     P.forEach(function (p) { if (p.tokenParts) { hasParts = true; Object.keys(parts).forEach(function (k) { parts[k] += p.tokenParts[k] || 0; }); } });
@@ -493,9 +537,9 @@ section.block{margin-top:18px}
         var showA = EDIT || e.a != null;
         var showB = EDIT || e.b != null;
         time = '<div class="time">' +
-          (showA ? '<div class="tr"><span class="tb"><i class="w" style="width:' + wa.toFixed(0) + '%"></i></span><span>Without AI · ' + editSpan('example.withoutAI', k, idx, e.withoutAI || '') + (e.a != null && !reportedTime ? tag : '') + '</span></div>' : '') +
-          (showB ? '<div class="tr"><span class="tb"><i class="a" style="width:' + wb.toFixed(0) + '%"></i></span><span>' + (reportedTime ? 'Time spent · ' : 'With AI · ') + editSpan('example.withAI', k, idx, e.withAI || '') + (e.b != null ? (reportedTime ? ' (self-reported)' : tag) : '') + '</span></div>' : '') +
-          (e.a != null && e.b != null ? '<span><b>saves ' + hrs(Math.max(e.a - e.b, 0)) + '</b></span>' : '') + '</div>';
+          (showA ? '<div class="tr"><span class="tb"><i class="w" style="width:' + wa.toFixed(0) + '%"></i></span><span>Without AI · ' + editSpan('example.withoutAI', k, idx, timeText(e.a)) + (e.a != null && !reportedTime ? tag : '') + '</span></div>' : '') +
+          (showB ? '<div class="tr"><span class="tb"><i class="a" style="width:' + wb.toFixed(0) + '%"></i></span><span>' + (reportedTime ? 'Time spent · ' : 'With AI · ') + editSpan('example.withAI', k, idx, timeText(e.b)) + (e.b != null ? (reportedTime ? ' (self-reported)' : tag) : '') + '</span></div>' : '') +
+          (e.a != null && e.b != null ? '<span><b>saves ' + hourLabel(Math.max(e.a - e.b, 0)) + '</b></span>' : '') + '</div>';
       }
       return '<article class="ex"' + anchorAttr('example', k, idx) + '><h5>' + editSpan('example.task', k, idx, e.task) + statusChip(e) + '</h5>' +
         (EDIT || e.detail ? '<p>' + editSpan('example.detail', k, idx, e.detail || '') + '</p>' : '') +
@@ -526,7 +570,7 @@ section.block{margin-top:18px}
       var rowHtml = P.map(function (p) { return projectRow(p, false); });
       html += '<section class="block" id="projects"><div class="title"><h2>Projects</h2>' + (reported.length > 1 ? '<button type="button" class="expand" id="tgl" aria-expanded="false">Expand all</button>' : '') + '</div>' +
         '<p class="key">' + (classified ? 'Requested: asked for, no result recorded. Recorded: a change was recorded. Verified: a check or confirmation was recorded.' : 'Outcome status was not recorded for this report.') +
-        (counted ? ' Estimated time saved: about ' + hrs(saved) + ' across ' + plural(counted, 'example') + (classified ? ', excluding requests with no result.' : '.') : '') + '</p><div class="rows">' +
+        (counted ? ' Estimated time saved: about ' + hourLabel(saved) + ' across ' + plural(counted, 'example') + (classified ? ', excluding requests with no result.' : '.') : '') + '</p><div class="rows">' +
         rowHtml.join('') + '</div></section>';
     }
 

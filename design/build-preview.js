@@ -155,12 +155,18 @@ const html = `${chrome}
   const out = embed(html, false);
   if (DEMO) {
     fs.writeFileSync(path.join(__dirname, 'demo-preview.html'), out);
-    const { buildData, renderDocument } = require('../src/render');
-    const scan = { projects };
-    const reports = {};
-    for (const [name, r] of Object.entries(demoData.reports)) reports[name] = { project: name, ...r };
-    const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-    fs.writeFileSync(path.join(__dirname, 'demo-report.html'), renderDocument(buildData({ month, scan, reports, user: demoData.user, overview: demoData.overview, now })));
+    const { renderDocument } = require('../src/render');
+    const { marketplaceReport } = require('./demo-data');
+    const captureStyle = `<style>
+      [data-marketplace] .theme{display:none}
+      [data-marketplace] body{line-height:1.38}
+      [data-marketplace] .masthead{padding-block:14px 17px;margin-bottom:11px}
+      [data-marketplace] .month-page{gap:7px}
+      [data-marketplace] .month-page .summary-card{padding-block:8px}
+      [data-marketplace] .projects-strip{gap:2px;line-height:1.15}
+      [data-marketplace] .appendix{margin-top:9px}
+    </style><script>if(new URLSearchParams(location.search).has('marketplace'))document.documentElement.setAttribute('data-marketplace','');</script>`;
+    fs.writeFileSync(path.join(__dirname, 'demo-report.html'), renderDocument(marketplaceReport()).replace('</html>', captureStyle + '</html>'));
     console.log('written design/demo-preview.html and design/demo-report.html');
     return;
   }

@@ -124,10 +124,10 @@ test('daily token chart groups small projects, scales to the stacked peak and re
   assert.match(app.innerHTML, /Overview needs review after project changes/);
   assert.match(app.innerHTML, /<li>Measured &lt;latency&gt;<\/li>/);
   assert.match(app.innerHTML, /Compared two &lt;benchmarks&gt;/);
-  assert.match(app.innerHTML, /Without AI · 2 h \(estimate\)/);
-  assert.match(app.innerHTML, /Time spent · 10 min \(self-reported\)/);
-  assert.match(app.innerHTML, /Without AI · ~2 days \(AI estimate\)/);
-  assert.match(app.innerHTML, /saves 14 h/);
+  assert.match(app.innerHTML, /Without AI · 2\.0 h \(estimate\)/);
+  assert.match(app.innerHTML, /Time spent · 0\.2 h \(self-reported\)/);
+  assert.match(app.innerHTML, /Without AI · 16\.0 h \(AI estimate\)/);
+  assert.match(app.innerHTML, /saves 14\.0 h/);
   assert.match(svg.innerHTML, />300M<\/text>/);
   assert.doesNotMatch(svg.innerHTML, />500M<\/text>/);
   assert.match(svg.innerHTML, /data-v="20000"/);
@@ -165,8 +165,8 @@ test('requests, recorded changes and verified outcomes are labelled and only rec
   assert.match(app.innerHTML, /chip recorded">Recorded</);
   assert.match(app.innerHTML, /chip verified">Verified ✓</);
   assert.match(app.innerHTML, /1 verified · 1 recorded · 1 requested only/);
-  assert.match(app.innerHTML, /about 3 h across 2 examples, excluding requests with no result/);
-  assert.doesNotMatch(app.innerHTML, /saves 3 h<\/b><\/span><\/div><\/article><article class="ex"><h5>Asked/);
+  assert.match(app.innerHTML, /about 3\.0 h across 2 examples, excluding requests with no result/);
+  assert.doesNotMatch(app.innerHTML, /saves 3\.0 h<\/b><\/span><\/div><\/article><article class="ex"><h5>Asked/);
 });
 
 test('older reports without status stay readable and only clear no-result wording is read as a request', () => {
@@ -178,7 +178,7 @@ test('older reports without status stay readable and only clear no-result wordin
   assert.match(app.innerHTML, /Requested \(inferred\)/);
   assert.match(app.innerHTML, /1 requested/);
   assert.match(mount({ days: [], projects: [{ name: 'N', tokens: 1, report: report([example({})]) }] }).app.innerHTML, /Outcome status was not recorded for this report/);
-  assert.match(app.innerHTML, /about 1 h across 1 example/);
+  assert.match(app.innerHTML, /about 1\.0 h across 1 example/);
   const bare = mount({ projects: [{ name: 'x', tokens: 1 }] });
   assert.match(bare.app.innerHTML, /no report written/);
   assert.match(bare.app.innerHTML, /<b>1<\/b><span>project[ <]/);
@@ -231,7 +231,7 @@ test('the appendix starts closed, stays closed for default PDF, and opens for th
   const projects = Array.from({ length: 9 }, (_, i) => ({ name: 'P' + i, tokens: 100 - i, report: report([example({ status: 'recorded' })]) }));
   const opened = [{ open: false }, { open: false }];
   const { app } = mount({ days: [], projects }, { hash: '#print', details: opened });
-  assert.doesNotMatch(app.innerHTML, /more projects/);
+  assert.doesNotMatch(app.innerHTML, /Show \d+ more projects/);
   assert.match(app.innerHTML, /id="p-P8"/);
   assert.match(app.innerHTML, /id="tgl"/);
   assert.match(app.innerHTML, /id="appendix" class="card appendix">/);
@@ -244,6 +244,48 @@ test('the appendix starts closed, stays closed for default PDF, and opens for th
   assert.equal(mount({ days: [], projects: [projects[0]] }).app.innerHTML.includes('id="tgl"'), false);
   // Project cards start collapsed, even when the report has a single project.
   assert.match(mount({ days: [], projects: [projects[0]] }).app.innerHTML, /class="card proj" id="p-P0" style="--pc:var\(--c0\)">/);
+});
+
+test('the monthly page shows hours, time sources, active days, and an optional prior-month comparison', () => {
+  const data = { days: ['2026-11-01', '2026-11-02'], projects: [{
+    name: 'Alpha', daily: { '2026-11-01': 1 }, report: report([
+      example({ a: 1.5, b: 0.5, withoutAI: '90 min', withAI: '30 min', status: 'verified', timeSource: 'reported' }),
+      example({ a: 2, b: 1, status: 'recorded', timeSource: 'estimated' })
+    ], { usedFor: ['Bug fixes'] })
+  }] };
+  const summary = (input) => mount(input).app.innerHTML.split('<details id="appendix"')[0];
+  assert.match(summary(data), /1 of 2 days/);
+  assert.match(summary(data), /<td>1\.5 h<\/td><td>0\.5 h<\/td>/);
+  assert.match(summary(data), /<th scope="col">Without AI<\/th>/);
+  assert.doesNotMatch(summary(data), /Without AI \(est\.\)/);
+  assert.match(summary(data), /Self-reported/);
+  assert.match(summary(data), /AI estimate/);
+  assert.match(summary(data), /class="speed-bars"/);
+  assert.match(summary(data), /3× faster/);
+  assert.match(summary(data), /class="projects-strip".*href="#p-Alpha"/);
+  assert.match(summary(data), /class="status-legend"/);
+  assert.doesNotMatch(summary(data), /Previous month/);
+  assert.match(summary({ ...data, previousMonth: { label: 'October 2026', saved: 1.5 } }),
+    /Previous month \(October 2026\).*\+0\.5 h change/);
+  // The change also sits on the time-saved tile, green when up and amber when down.
+  assert.doesNotMatch(summary(data), /kpi-delta/);
+  assert.match(summary({ ...data, previousMonth: { label: 'October 2026', saved: 1.5 } }),
+    /<em class="kpi-delta up">▲ 0\.5 h vs Oct<\/em>/);
+  assert.match(summary({ ...data, previousMonth: { label: 'October 2026', saved: 9 } }),
+    /<em class="kpi-delta down">▼ 7\.0 h vs Oct<\/em>/);
+});
+
+test('the synthetic one-pager rounds hours and the Marketplace Watch card shows a prompting habit', () => {
+  const demo = require('../design/demo-data').marketplaceReport();
+  const markup = mount(demo).app.innerHTML;
+  assert.match(markup, /<b>35\.2 h<\/b>/);
+  assert.match(markup, /<td>1\.8 h<\/td><td class="saved"><b>4\.2 h<\/b>/);
+  const { watch } = demo.overview.advice;
+  assert.match(watch.text, /ask for a fix before naming the check/);
+  assert.ok(!demo.overview.didntWork.includes(watch.text));
+  const artwork = fs.readFileSync(path.join(__dirname, '..', 'design', 'marketplace-ads.html'), 'utf8');
+  assert.ok(artwork.includes('<span>Watch</span><p>' + watch.text + '</p>'));
+  assert.match(require('../src/advice').ADVICE_REQUEST, /Watch card must describe a prompting or follow-up habit/);
 });
 
 test('report text colours meet WCAG AA contrast in light and dark', () => {
@@ -464,9 +506,9 @@ test('with CLAUDE_REPORT_EDIT, emits all Contract K1 hooks, escapes values, and 
   assert.ok(html.includes('<span data-edit="overview.achievement">Cut turnaround.</span><p class="outcome">Across 6 examples:'));
   assert.ok(html.includes('<span class="pname"><span data-edit="project.name" data-k="proj-alpha">Alpha</span><span class="tag">local draft</span></span>'));
   assert.ok(html.includes('<h5><span data-edit="example.task" data-k="proj-alpha" data-i="0">Built &quot;parser&quot; &lt;v1&gt;</span><span class="chip verified">Verified ✓</span></h5>'));
-  assert.ok(html.includes('<span>Without AI · <span data-edit="example.withoutAI" data-k="proj-alpha" data-i="0">4 h</span> (estimate)</span>'));
-  assert.ok(html.includes('<span>With AI · <span data-edit="example.withAI" data-k="proj-alpha" data-i="0">1 h</span> (estimate)</span>'));
-  assert.ok(html.includes('<span><b>saves 3 h</b></span>'));
+  assert.ok(html.includes('<span>Without AI · <span data-edit="example.withoutAI" data-k="proj-alpha" data-i="0">4.0 h</span> (estimate)</span>'));
+  assert.ok(html.includes('<span>With AI · <span data-edit="example.withAI" data-k="proj-alpha" data-i="0">1.0 h</span> (estimate)</span>'));
+  assert.ok(html.includes('<span><b>saves 3.0 h</b></span>'));
 
   // Empty detail, basis, and time chip placeholders on recorded examples, and no time block on requested
   assert.ok(html.includes('<p><span data-edit="example.detail" data-k="proj-alpha" data-i="1"></span></p>'));

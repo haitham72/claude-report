@@ -1,4 +1,4 @@
-﻿<p align="center"><img src="media/marketplace/cover.png" alt="Claude Report: usage, prompting advice and reports for Claude Code, Codex, Antigravity and Cursor"></p>
+﻿<p align="center"><img src="media/marketplace/cover.png" alt="Claude Report tracks AI usage and creates one-page monthly reports from Claude Code, Codex, Antigravity and Cursor."></p>
 
 <p align="center">
   <a href="https://marketplace.visualstudio.com/items?itemName=haitham72.claude-report"><img src="https://img.shields.io/visual-studio-marketplace/v/haitham72.claude-report?label=VS%20Code%20Marketplace" alt="Marketplace version"></a>
@@ -6,17 +6,15 @@
   <a href="https://github.com/haitham72/claude-report/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
 </p>
 
-Claude Report shows your Claude Code, Codex, Antigravity and Cursor usage inside your editor, and turns a month of sessions into a report: what you shipped, how you prompt, and the commits behind it. It works in VS Code, Cursor, Windsurf, Antigravity and other Open VSX editors.
+Claude Report shows your Claude Code, Codex, Antigravity and Cursor usage inside your editor and turns a month of sessions into a one-page report on what you shipped, time saved, what got in the way, and next steps. It works in VS Code, Cursor, Windsurf, Antigravity and other Open VSX editors.
 
-<p align="center"><img src="media/marketplace/report.gif" alt="A report scrolling from totals and overview to a project's examples with time saved, then to prompting advice"></p>
+<p align="center"><img src="media/marketplace/report.gif" alt="A sample one-page report opens Details, then edits an item in What didn’t work and applies a comment to a Next month item with Sonnet."><br><em>Open Details, then edit and comment directly on the one-pager.</em></p>
 
 <p align="center"><img src="media/marketplace/metrics.png" alt="Know where your plan stands: five-hour and weekly usage, burn rate, a trend colored by level that marks early refills, and small bars in the status bar"></p>
 
-<p align="center"><img src="media/marketplace/report.png" alt="See what you shipped: each project's work, examples and estimated time saved"></p>
+<p align="center"><img src="media/marketplace/report.png" alt="One-page monthly report with a colour-coded project strip, three timed examples with sources and speed-up bars, next steps, and a comparison with the previous month."><br><em>Share one page with the work, timing, and next steps.</em></p>
 
-<p align="center"><img src="media/marketplace/advice.png" alt="Advice on how you prompt: one strength, one thing to watch and one habit to try"></p>
-
-<p align="center"><img src="media/marketplace/evidence.png" alt="Every finding shows its source: your quoted prompt, the changed lines and the commit"></p>
+<p align="center"><img src="media/marketplace/advice.png" alt="Coaching inside Details shows a strength, a point to watch, and a habit to try."><br><em>Open Details for coaching and project evidence.</em></p>
 
 ## Also included
 

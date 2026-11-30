@@ -5,6 +5,7 @@ All notable changes are listed here, newest first.
 ## Unreleased
 
 - Added a one-page monthly AI report with project colours, ranked timed examples, editable monthly notes and a collapsible Details appendix. PDF exports can include the appendix.
+- Each timed example shows hours (one decimal), where its times came from (self-reported or AI estimate) and how much faster it was. A project strip gives each project one line, a legend explains the statuses, and the time-saved tile shows the change from the previous month when that report exists.
 - Shortened project cards and capped displayed commits at five per repository.
 - Quick and Deep reports use clipped, redacted agent replies from Claude Code, Codex and Cursor to describe user follow-ups. Raw reply excerpts are kept in private evidence.
 - Fixed duplicated Git evidence on Windows, hidden Claude transcript records counted as prompts, Cursor simulated prompts, and the ignore rule for the local reference.

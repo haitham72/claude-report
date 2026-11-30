@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createHash, randomUUID } = require('node:crypto');
 const { safeName } = require('./export');
+const { onePage, evidenceStatus } = require('./one-page');
 
 const MONTH = /^\d{4}-(?:0[1-9]|1[0-2])$/;
 const RUN = /^\d{4}-\d{2}-\d{2} \d{2}-\d{2}-\d{2}\.\d{3}(?:-\d+)?$/;
@@ -173,6 +174,29 @@ function listReports(home, { includeArchived = false } = {}) {
   return found.sort((a, b) => b.month.localeCompare(a.month) || b.run.localeCompare(a.run, 'en', { numeric: true }));
 }
 
+function previousMonthSavings(home, month) {
+  if (!MONTH.test(month)) return undefined;
+  const [year, number] = month.split('-').map(Number);
+  const last = new Date(year, number - 1, 0);
+  const previous = last.getFullYear() + '-' + String(last.getMonth() + 1).padStart(2, '0');
+  let runs = [];
+  try {
+    runs = fs.readdirSync(path.join(reportDir(home, previous), 'runs')).filter((name) => RUN.test(name))
+      .sort((a, b) => b.localeCompare(a, 'en', { numeric: true }));
+  } catch { /* A legacy report can still exist directly under the month. */ }
+  for (const run of [...runs, '']) {
+    try {
+      const dir = savedReportDir(home, previous, run);
+      const data = readJson(dir, 'report.json');
+      if (readHistory(dir).archived || !data || data.dateRange || data.failures?.length ||
+          (data.through ?? data.days?.length) !== last.getDate()) continue;
+      const summary = onePage(data, evidenceStatus);
+      if (summary.timedTotal) return { label: data.label || previous, saved: summary.saved };
+    } catch { /* Ignore unreadable or incomplete saved runs. */ }
+  }
+  return undefined;
+}
+
 function setReportArchived(home, month, run, archived) {
   const dir = savedReportDir(home, month, run);
   const history = readHistory(dir);
@@ -271,4 +295,4 @@ async function deleteReportRun(home, month, run, trash) {
   }
 }
 
-module.exports = { reportDir, saveRun, loadRun, listReports, setReportArchived, recordReportExport, getReportExport, forgetReportExport, deleteReportExport, deleteReportRun };
+module.exports = { reportDir, saveRun, loadRun, listReports, previousMonthSavings, setReportArchived, recordReportExport, getReportExport, forgetReportExport, deleteReportExport, deleteReportRun };

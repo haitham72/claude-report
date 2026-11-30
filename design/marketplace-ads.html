@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=1280">
 <title>Claude Report marketplace images</title>
 <!-- Designed images for the README, which is also the Marketplace page. All content is invented.
-     Each artboard is chosen by the hash: #cover (1280x640), #metrics, #report, #advice, #evidence (1280x720).
+     Each artboard is chosen by the hash: #cover (1280x640), #metrics, #report, #advice (1280x720).
      Render each at its size with a device scale factor of 2 into media/marketplace/<name>.png. -->
 <style>
   :root { --bg: #111113; --card: #1a1a1d; --line: #2c2c31; --fill: #26262b; --fg: #f4f4f6; --sec: #9d9da6; --accent: #6cb0ff; --ok: #5fd07a; --warn: #f0b24a; --del: #ff7b72;
@@ -17,10 +17,13 @@
   .board:target { display: flex; }
 
   /* Cover */
-  #cover { height: 640px; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+  #cover { height: 640px; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+    color: #fffaf0; background: #67521e; border-block: 12px solid #ad9764; }
   #cover svg { width: 88px; height: 88px; }
-  #cover h1 { margin-top: 32px; font-size: 76px; font-weight: 700; letter-spacing: -.03em; line-height: 1; }
-  #cover p { margin-top: 22px; font-size: 28px; color: var(--sec); }
+  #cover h1 { margin-top: 26px; font-size: 80px; font-weight: 700; letter-spacing: -.045em; line-height: 1; }
+  #cover p { margin-top: 19px; font-size: 29px; color: #fffaf0; }
+  #cover .sources { margin-top: 44px; display: flex; gap: 12px; }
+  #cover .sources span { padding: 6px 16px; border: 1px solid #d7c49b; border-radius: 999px; font-size: 17px; }
 
   /* Feature boards: words left, one simplified view right */
   .feature { align-items: center; gap: 72px; padding: 0 80px; }
@@ -45,48 +48,31 @@
   .sbar { display: flex; justify-content: space-between; margin-top: 26px; padding: 14px 20px; border-radius: 10px; background: #0b0b0d; font: 19px var(--mono); color: var(--sec); white-space: nowrap; }
   .sbar i { font-style: normal; color: var(--ok); letter-spacing: -.04em; margin-right: 8px; }
 
-  /* Report */
-  .shipped { padding: 30px 36px; }
-  .sum { display: flex; gap: 40px; padding-bottom: 24px; border-bottom: 1px solid var(--line); }
-  .sum b { display: block; font-size: 38px; letter-spacing: -.02em; }
-  .sum span { font-size: 19px; color: var(--sec); }
-  .row { display: flex; gap: 18px; padding-top: 22px; }
-  .row i { flex: none; width: 12px; height: 12px; margin-top: 11px; border-radius: 50%; background: var(--k); }
-  .row b { display: block; font-size: 25px; }
-  .row p { margin-top: 4px; font-size: 21px; line-height: 1.4; color: var(--sec); }
-  .c1 { --k: #6cb0ff; } .c2 { --k: #5fd07a; } .c3 { --k: #f0b24a; }
-
-  /* Advice */
+  /* Report and coaching */
+  #report, #advice { --bg: #f7f4eb; --card: #fffef9; --line: #ddd4bf; --fg: #2e2819;
+    --sec: #615740; --ok: #39512a; --warn: #6c4017; --accent: #624b12; color: var(--fg); background: var(--bg); }
+  #report { gap: 32px; padding: 0 46px; }
+  #report .words { width: 332px; }
+  .report-frame { flex: none; width: 816px; height: 690px; padding-top: 9px; overflow: hidden; border-radius: 20px;
+    border: 1px solid #c9b993; box-shadow: 0 12px 35px rgba(67, 50, 19, .15); }
+  .report-frame iframe { display: block; border: 0; width: 1088px; height: 920px; transform: scale(.748); transform-origin: top left; }
   .tips { display: grid; gap: 14px; }
   .tip { padding: 22px 28px 24px; border-left: 4px solid var(--k); }
   .tip span { font-size: 20px; font-weight: 600; color: var(--k); }
   .tip p { margin-top: 6px; font-size: 27px; line-height: 1.35; }
   .s { --k: var(--ok); } .w { --k: var(--warn); } .t { --k: var(--accent); }
 
-  /* Evidence */
-  .trace { padding: 32px 36px; }
-  .trace q { display: block; font-size: 27px; line-height: 1.4; font-style: italic; quotes: "\201C" "\201D"; }
-  .ref { margin-top: 10px; font-size: 18px; color: var(--sec); }
-  .finding { margin-top: 18px; font-size: 23px; line-height: 1.4; }
-  .finding b { color: var(--ok); font-weight: 600; margin-right: 8px; }
-  .part { margin-top: 24px; padding-top: 22px; border-top: 1px solid var(--line); }
-  .part h3 { font-size: 18px; font-weight: 600; color: var(--sec); margin-bottom: 12px; }
-  .file { display: flex; align-items: center; gap: 12px; font-family: var(--mono); font-size: 20px; }
-  .file + .file { margin-top: 10px; }
-  .file code { flex: 1; }
-  .chip { font-size: 17px; padding: 3px 10px; border-radius: 7px; }
-  .del { color: var(--del); background: rgba(255,123,114,.12); }
-  .add { color: var(--ok); background: rgba(95,208,122,.12); }
-  .commit { display: flex; gap: 14px; align-items: baseline; font-size: 22px; }
-  .commit code { font-family: var(--mono); font-size: 19px; color: var(--sec); }
+  .coaching-head { font-size: 16px; color: var(--sec); padding: 0 0 5px; }
+  .coaching-head strong { color: var(--accent); }
 </style>
 </head>
 <body>
 
 <section class="board" id="cover">
-  <svg viewBox="0 0 128 128" role="img" aria-label="Claude Report icon"><rect width="128" height="128" rx="28" fill="#26262b"/><rect x="24" y="64" width="20" height="44" rx="6" fill="#4f8cff"/><rect x="52" y="38" width="20" height="70" rx="6" fill="#30d158"/><rect x="80" y="12" width="20" height="96" rx="6" fill="#ff9f0a"/></svg>
+  <svg viewBox="0 0 128 128" role="img" aria-label="Claude Report icon"><rect width="128" height="128" rx="28" fill="#f7f4eb"/><rect x="24" y="64" width="20" height="44" rx="6" fill="#aa4c36"/><rect x="52" y="38" width="20" height="70" rx="6" fill="#247875"/><rect x="80" y="12" width="20" height="96" rx="6" fill="#a45c12"/></svg>
   <h1>Claude Report</h1>
-  <p>Usage, prompting advice and reports for Claude Code and Codex.</p>
+  <p>See your AI usage and share a one-page monthly report.</p>
+  <div class="sources"><span>Claude Code</span><span>Codex</span><span>Antigravity</span><span>Cursor</span></div>
 </section>
 
 <section class="board feature" id="metrics">
@@ -127,51 +113,22 @@
 
 <section class="board feature" id="report">
   <div class="words">
-    <h2>See what you shipped.</h2>
-    <p>Pick a month. Get each project's work, examples and time saved, written from your sessions.</p>
+    <h2>Your month on one page</h2>
+    <p>Share what AI helped deliver, how long it took, and what you’ll try next.</p>
   </div>
-  <div class="view card shipped">
-    <div class="sum">
-      <div><b>6</b><span>projects</span></div>
-      <div><b>18</b><span>examples</span></div>
-      <div><b>~50 h</b><span>saved, estimated</span></div>
-    </div>
-    <div class="row c1"><i></i><div><b>web-storefront</b><p>Fixed rounding in order totals and rebuilt the image gallery.</p></div></div>
-    <div class="row c2"><i></i><div><b>payments-api</b><p>Webhook retries with backoff and a refund count fix.</p></div></div>
-    <div class="row c3"><i></i><div><b>mobile-app</b><p>Dark mode for settings and a permission prompt fix.</p></div></div>
-  </div>
+  <div class="report-frame"><iframe src="demo-report.html?marketplace=1" title="Synthetic monthly AI report" scrolling="no"></iframe></div>
 </section>
 
 <section class="board feature" id="advice">
   <div class="words">
-    <h2>Advice on how you prompt.</h2>
-    <p>One strength, one thing to watch and one habit to try, from your own prompts. No scores.</p>
+    <h2>See what to try next</h2>
+    <p>Open Details for coaching, project notes, and the evidence behind your report.</p>
   </div>
   <div class="view tips">
-    <div class="card tip s"><span>Strength</span><p>You state the goal and the failing case first.</p></div>
-    <div class="card tip w"><span>Watch</span><p>Short follow-ups get asked again in new words.</p></div>
-    <div class="card tip t"><span>Try</span><p>Say what you already tried before the question.</p></div>
-  </div>
-</section>
-
-<section class="board feature" id="evidence">
-  <div class="words">
-    <h2>Every finding shows its source.</h2>
-    <p>Deep reviews quote your prompt, then list the changed lines and commits behind it.</p>
-  </div>
-  <div class="view card trace">
-    <q>order 1042 should total 19.90, we show 19.89. run the totals test after</q>
-    <p class="ref">Your prompt · Claude Code · 3 Nov</p>
-    <p class="finding"><b>Strength</b>Gives the failing case, the expected value and the check.</p>
-    <div class="part">
-      <h3>Changed lines</h3>
-      <div class="file"><code>src/checkout/totals.ts</code><span class="chip del">−41,7</span><span class="chip add">+41,12</span></div>
-      <div class="file"><code>test/totals.test.ts</code><span class="chip add">+1,26</span></div>
-    </div>
-    <div class="part">
-      <h3>Commit</h3>
-      <div class="commit"><code>3f617ff</code><span>Fix rounding in order totals</span></div>
-    </div>
+    <p class="coaching-head">Details <span aria-hidden="true">›</span> <strong>Coaching</strong></p>
+    <div class="card tip s"><span>Strength</span><p>You give the failing case and the expected result up front.</p></div>
+    <div class="card tip w"><span>Watch</span><p>You sometimes ask for a fix before naming the check it must pass.</p></div>
+    <div class="card tip t"><span>Try</span><p>Name the replay check before asking for a change.</p></div>
   </div>
 </section>
 

@@ -287,4 +287,45 @@ function onePageDemo() {
   };
 }
 
-module.exports = { demo, planHistory, onePageDemo };
+function marketplaceReport() {
+  const { buildData } = require('../src/render');
+  const { now, projects, user } = onePageDemo();
+  const duration = (minutes) => minutes === null ? '' : Number((minutes / 60).toFixed(2)) + ' h';
+  const reports = Object.fromEntries(projects.map(({ name, report }) => [name, {
+    ...report,
+    usedFor: report.examples.map(({ category }) => category),
+    examples: report.examples.map(({ category, task, detail, without, withAI, status, basis }) => ({
+      task, detail, basis, status: status === 'estimated' ? 'recorded' : status,
+      withoutAI: duration(without), withAI: duration(withAI),
+      ...(without !== null && { timeSource: status === 'estimated' || category === 'Features' && name === 'Payments API' ? 'estimated' : 'reported' })
+    }))
+  }]));
+  const data = buildData({
+    month: '2026-11', now, user, reports,
+    scan: { projects: projects.map(({ git, ...project }) => ({
+      ...project, git: { ...git, repositories: git.repositories.map((repo) => ({
+        ...repo,
+        commits: repo.commits.map(({ subject, date }, i) => ({
+          subject, at: '2026-11-' + date + 'T12:00:00Z', hash: i.toString(16).padStart(40, 'a')
+        }))
+      })) }
+    })) },
+    overview: {
+      ...OVERVIEW,
+      summary: 'Improved checkout, webhook retries, and the nightly import.',
+      goal: 'Make recurring delivery paths more reliable.',
+      achievement: 'Shipped checkout, retry, and import changes with repeatable checks.',
+      didntWork: ['The first gallery patch broke mobile swipe.', 'The first retry proposal missed duplicate events.'],
+      nextMonth: ['Add mobile acceptance checks up front.', 'Test retries against replayed events.'],
+      interaction: 'I start with a failing case and ask for a rerun when the result misses an edge case.',
+      advice: parseAdvice({
+        strength: { text: 'You give the failing case and the expected result up front.', evidence: 'Storefront prompts specify the expected receipt total.' },
+        watch: { text: 'You sometimes ask for a fix before naming the check it must pass.', evidence: 'In Payments API, the replay check appears in a follow-up prompt.', topic: 'verification' },
+        habit: { text: 'Name the replay check before asking for a change.', topic: 'verification' }
+      }, { prompts: 133 })
+    }
+  });
+  return { ...data, previousMonth: { label: 'October 2026', saved: 29 } };
+}
+
+module.exports = { demo, planHistory, onePageDemo, marketplaceReport };

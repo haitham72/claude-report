@@ -28,7 +28,7 @@ const { resumeTarget } = require('./src/resume');
 const { prepareLocal, thinkingSetting, modelInfo } = require('./src/local-report');
 const { startEngine } = require('./src/local-models');
 const { pickModel, fitAdvice, fittingModels } = require('./src/local-fit');
-const { reportDir: storedReportDir, saveRun, loadRun, listReports, recordReportExport } = require('./src/report-store');
+const { reportDir: storedReportDir, saveRun, loadRun, listReports, previousMonthSavings, recordReportExport } = require('./src/report-store');
 const { createReportManager } = require('./src/report-management');
 const { applyDraft, applyOverviewOverrides, toDraft } = require('./src/report-editor');
 const { readProjectProfiles, updateProjectProfile, aliasProjects, cleanProjectNote } = require('./src/project-profiles');
@@ -1481,6 +1481,10 @@ async function writeReport(panel, keys, runtime, { dateRange, estimateTime, dept
   if (depth !== 'deep' && !overview) vscode.window.showWarningMessage('The report was saved without the overview cards.');
   const data = buildData({ month, scan: { projects }, reports: result.reports, user, overview, now: new Date(cutoff), dateRange });
   data.failures = result.failures;
+  if (!dateRange) {
+    const previousMonth = previousMonthSavings(HOME_DIR, month);
+    if (previousMonth) data.previousMonth = previousMonth;
+  }
   const run = await saveGeneratedReport(panel, data, result, runtime, { cutoff, evidenceKind: 'sampled', kind: 'generated', estimateTime,
     ...quotaMetadata(impact),
     ...(depth === 'deep' && { pendingOverview: true }) }, evidence);

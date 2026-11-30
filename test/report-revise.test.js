@@ -325,6 +325,19 @@ test('parseRevision report scope updates overview and matched projects, ignores 
   assert.ok(res.changed.includes('projects.2026-folder.report.summary'));
 });
 
+test('a report comment can revise a one-pager item without rewriting the Details overview', () => {
+  const draft = makeDraft();
+  draft.monthly = { didntWork: ['An earlier retry missed replay.'], nextMonth: ['Add a replay check.', 'Check mobile again.'], interaction: '' };
+  const prompt = buildRevisePrompt({ scope: 'report', draft, comments: [{ where: 'Monthly summary › Next month', text: 'Name the webhook check.' }] });
+  assert.match(prompt, /"monthly":\{"didntWork"/);
+  assert.match(prompt, /Monthly summary › Next month/);
+  const reply = JSON.stringify({ monthly: { nextMonth: ['Add a webhook replay check.', 'Check mobile again.'] } });
+  const result = parseRevision(reply, { scope: 'report', draft });
+  assert.deepEqual(result.changed, ['overview.nextMonth.0']);
+  assert.deepEqual(result.draft.overview, draft.overview);
+  assert.deepEqual(result.draft.monthly, { ...draft.monthly, nextMonth: ['Add a webhook replay check.', 'Check mobile again.'] });
+});
+
 test('parseRevision rejects bad JSON and missing required fields with exact error', () => {
   const draft = makeDraft();
 

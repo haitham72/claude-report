@@ -90,10 +90,10 @@ function defaultBody({ label = '', user = '', overview, monthly } = {}) {
     if (overview.achievement) lines.push(`Achievement: ${overview.achievement}`);
   }
   if (monthly?.timedTotal) {
-    const duration = (hours) => hours < 1 ? Math.round(hours * 60) + ' min' : Math.round(hours * 10) / 10 + ' h';
+    const duration = (hours) => hours.toFixed(1) + ' h';
     lines.push('', `Estimated time saved: ${duration(monthly.saved)}`, '', 'Top timed examples');
     for (const { name, example } of monthly.topExamples) {
-      lines.push(`- ${example.task} (${name}): ${example.withoutAI || duration(example.a)} → ${example.withAI || duration(example.b)}${example.timeSource === 'estimated' ? ' (AI estimate)' : ''}`);
+      lines.push(`- ${example.task} (${name}): ${duration(example.a)} → ${duration(example.b)}${example.timeSource === 'estimated' ? ' (AI estimate)' : ''}`);
     }
   }
   lines.push('', user);

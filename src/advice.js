@@ -54,6 +54,7 @@ function parseAdvice(raw, { prompts = 0 } = {}) {
 const ADVICE_REQUEST = '\n\nIn the same JSON object, also return an "advice" key: {"strength":{"text":"","evidence":""},"watch":{"text":"","evidence":"","topic":""},"habit":{"text":"","topic":""}}. ' +
   'It is advice on how the person writes prompts, drawn only from the promptNote fields or promptingReviews in the data. ' +
   'Give one strength, one thing to watch and one habit to try that follows from the thing to watch. ' +
+  'The Watch card must describe a prompting or follow-up habit in the person’s own actions. Do not restate a delivery issue or an AI mistake. ' +
   `Each text is at most ${WORDS.text} words and each evidence at most ${WORDS.evidence} words, naming the project and paraphrasing what was seen, never quoting. ` +
   `topic is one of ${Object.keys(TOPICS).join(', ')}. ` +
   'Be kind and specific, give no scores or grades, and do not blame the person for what the AI did. Leave advice out if the data does not support all three parts.';
