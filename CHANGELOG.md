@@ -2,6 +2,26 @@
 
 All notable changes are listed here, newest first.
 
+## 0.12.8
+
+**Edit a report in place**
+- A saved report opens in one tab. Press **✎ Edit report** and the same page switches into edit mode, styled like the report. Click any text to change it: the title, the period, the overview cards, project names and one-liners, examples and list items. Hover a section to comment, add or remove items, rename or remove a project.
+- Renaming a project replaces the old name everywhere in the report (you can opt out) and can be remembered for future reports, stored under `project.profiles` in `~/.claude-report/prefs.json`. Clearing the name brings back the folder name.
+- Comments go to Sonnet (the selected cloud hook's overview model) in one request with **Apply N comments with Sonnet**. Comments inside one project revise only that project, with its saved evidence; comments elsewhere revise the whole report from its cards. Changed text is highlighted, with **Undo**. A project comment can be kept as context for that project's future reports, where it guides naming and framing but never adds facts.
+- The edit bar leads with **Undo**, **Discard**, **Save** and **Done**. Nothing is written until you save, and each save is a new revision. Exported files never contain editing controls.
+- Edited overview cards survive **Enhance report** and **Run Deep prompting review**, and a rename or headline edit no longer marks the overview stale.
+
+**Saved reports and the report page**
+- Each saved report in the sidebar has **Edit**, **Export** and **Remove** buttons; **More** keeps the other actions.
+- Reports list every project, with the cards collapsed.
+- The custom date range is entered inline in the sidebar, with **Last 7 days**, **Last 30 days** and **Last month** presets, instead of input popups.
+- The sidebar's **Model** section starts folded; its header still shows Cloud or Local.
+
+**Token usage**
+- After a report run, the sidebar shows the tokens each model used and how the 5-hour and weekly limits moved, next to the estimate made before the run. The runtime log has the per-model rows, and each saved report's tooltip has the summary. Nothing about usage is exported.
+- The **Sessions** tab shows each chat's tokens, main model and share of the 5-hour limit.
+- **Metrics** has a **5-hour limit · what used it** card: the current session first, earlier windows folded and labelled by date, shares grouped by project, report runs, and usage not seen on this computer.
+
 ## 0.12.6
 
 - The bottom status — the VS Code status bar gauges and the Claude Code terminal status line — shows each reading as a small horizontal bar of filled cells (`██░░░`) instead of a ring glyph.

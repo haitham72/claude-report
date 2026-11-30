@@ -17,6 +17,8 @@ A checklist for the maintainer. Nothing here runs by itself.
 
 1. `node --test` passes (no network, no real home folder is touched).
 2. Update `CHANGELOG.md` and the `version` in `package.json`. A version cannot be published twice.
+
+   **Local builds** carry the upcoming release number with a `-local.N` suffix, for example `0.12.9-local.1`, then `0.12.9-local.2`. Never use a plain number for a build that is not published: once installed, an editor would not update to a release with the same number. A suffixed version counts as older than the plain one, so editors update to the published `0.12.9` on their own. For the release, remove the suffix.
 3. If the UI changed, regenerate the screenshots (below) so the Marketplace page matches.
 4. Build and inspect the package:
    ```
