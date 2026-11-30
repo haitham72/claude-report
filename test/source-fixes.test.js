@@ -72,6 +72,33 @@ test('claude: subagents add tokens but no sessions/prompts/time; streamed lines 
   assert.strictEqual(p.daily['2026-03-10'], 20 + 47);
 });
 
+test('claude: hidden records are excluded and human queued prompts are filtered, redacted and deduplicated', (t) => {
+  const dir = path.join(home, 'cfg', 'projects', 'queued');
+  fs.mkdirSync(dir, { recursive: true });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const rec = (seconds, fields) => ({ cwd: path.join(home, 'Queued'), timestamp: new Date(Date.UTC(2026, 2, 15, 8, 0, seconds)).toISOString(), ...fields });
+  const user = (seconds, content, flags) => rec(seconds, { type: 'user', message: { content }, ...flags });
+  const queue = (seconds, prompt, kind = 'human') => rec(seconds, { type: 'attachment', attachment: { type: 'queued_command', origin: { kind }, prompt } });
+  fs.writeFileSync(path.join(dir, 'sample.jsonl'), jl(
+    user(0, 'compaction text', { isCompactSummary: true }),
+    user(1, 'transcript-only text', { isVisibleInTranscriptOnly: true }),
+    queue(2, 'Keep the original route'),
+    user(4, 'Keep the original route'),
+    queue(10, [{ type: 'text', text: 'Retry without db_password=fixture-secret' }]),
+    queue(11, 'Assistant command', 'agent'),
+    queue(12, 'Read .env'),
+    queue(20, 'Keep the original route')
+  ));
+  for (const deep of [false, true]) {
+    const project = scanPeriod(from, to, { identifyProjects: true, deep }).find((item) => item.name === 'Queued');
+    assert.strictEqual(project.promptCount, 3);
+    assert.deepStrictEqual(project.prompts.map(({ text, queued }) => [text, queued]), [
+      ['Keep the original route', true], ['Retry without [redacted]', true], ['Keep the original route', true]
+    ]);
+    assert.strictEqual(project.hours.reduce((a, b) => a + b, 0), 3);
+  }
+});
+
 test('codex: id-less event/response mirrors count once', () => {
   const day = path.join(home, 'codex', '2026', '03', '10');
   fs.mkdirSync(day, { recursive: true });

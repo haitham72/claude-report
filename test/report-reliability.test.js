@@ -190,13 +190,16 @@ test('Git evidence reads all refs, filters dates and authors, and keeps commits 
       ['c'.repeat(40), stamp, stamp, 'teammate@example.test', 'Teammate change']
     ].map((fields) => fields.join('\t')).join('\n') };
   };
+  const root = path.join(os.tmpdir(), 'SampleRepo');
+  const duplicate = process.platform === 'win32' ? root.toLowerCase() : root;
   const evidence = collectGit([
-    { name: 'sample', repositories: [path.join(os.tmpdir(), 'repo'), path.join(os.tmpdir(), 'repo')] },
+    { name: 'sample', repositories: [root, duplicate] },
     { name: 'without git' }
   ], '2026-11', new Date('2026-11-20T00:00:00Z'), spawn);
   assert.equal(args.filter((call) => call.includes('log')).length, 1);
   assert(args.find((call) => call.includes('log')).includes('--all'));
   assert.equal(evidence.sample.count, 1);
+  assert.equal(evidence.sample.repositories.length, 1);
   assert.equal(evidence.sample.first, stamp);
   assert.equal(evidence['without git'].count, 0);
   assert.equal(summarizeGit(evidence.sample).commits[0].subject, 'Add feature');

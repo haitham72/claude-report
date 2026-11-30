@@ -57,7 +57,8 @@ function scanCursor(from, to, file = defaultFile(), options = {}) {
     // bubble createdAt is an ISO-8601 UTC string (compares as text) or, in some builds, epoch ms (compares as a number).
     const bubbles = querySqlite(file,
       `SELECT key, ${J('$.type')} t, ${J('$.createdAt')} c, ${J('$.tokenCount.inputTokens')} i, ${J('$.tokenCount.outputTokens')} o, ` +
-      `${J('$.workspaceUris[0]')} w, CASE WHEN ${J('$.type')}=1 THEN ${J('$.text')} END txt ` +
+      `${J('$.workspaceUris[0]')} w, ${J('$.isSimulatedMsg')} simulated, ${J('$.isSteer')} steer, ` +
+      `CASE WHEN ${J('$.type')}=1 THEN ${J('$.text')} END txt ` +
       `FROM cursorDiskKV WHERE key LIKE 'bubbleId:%' AND (` +
       `(json_type(CAST(value AS TEXT),'$.createdAt')='text' AND ${J('$.createdAt')} >= ? AND ${J('$.createdAt')} < ?) OR ` +
       `(json_type(CAST(value AS TEXT),'$.createdAt') IN ('integer','real') AND ${J('$.createdAt')} >= ? AND ${J('$.createdAt')} < ?))`,
@@ -105,12 +106,14 @@ function scanCursor(from, to, file = defaultFile(), options = {}) {
         const day = dayKey(at);
         if (!lastAt || at > lastAt) lastAt = at;
         if (b.t === 1) {
-          if (sub) continue;
+          if (sub || b.simulated === 1) continue;
           const raw = typeof b.txt === 'string' ? b.txt.trim() : '';
           const text = deep ? stripDeepContext(raw).trim() : raw;
           if (!text || isEnvLeak(text)) continue;
-          project.prompts.push(deep ? deepPrompt(text, at.toISOString(), id, 'cursor')
-            : { at: at.toISOString(), text: redact(text).slice(0, identifyProjects ? 800 : 400), source: 'cursor' });
+          const prompt = deep ? deepPrompt(text, at.toISOString(), id, 'cursor')
+            : { at: at.toISOString(), text: redact(text).slice(0, identifyProjects ? 800 : 400), source: 'cursor' };
+          if (b.steer === 1) prompt.steer = true;
+          project.prompts.push(prompt);
           project.promptCount++;
           project.hours[at.getHours()]++;
           active = true;

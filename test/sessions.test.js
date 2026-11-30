@@ -71,6 +71,8 @@ test('non-prompt records are skipped when finding the first prompt', (t) => {
     prompt('Caveat: hidden'),
     prompt('meta', { isMeta: true }),
     prompt('side', { isSidechain: true }),
+    prompt('automatic compaction', { isCompactSummary: true }),
+    prompt('helper text', { isVisibleInTranscriptOnly: true }),
     { type: 'user', message: { content: [{ type: 'tool_result', content: 'r' }] } },
     { type: 'assistant', message: { content: 'nope' } },
     { type: 'user', message: { content: [{ type: 'text', text: 'real one' }] } },

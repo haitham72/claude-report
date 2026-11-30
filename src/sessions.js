@@ -33,8 +33,12 @@ function parse(line) {
   try { return JSON.parse(line); } catch { return null; }
 }
 
+function isTranscriptUser(rec) {
+  return rec?.type === 'user' && !rec.isMeta && !rec.isSidechain && !rec.isCompactSummary && !rec.isVisibleInTranscriptOnly;
+}
+
 function promptText(rec) {
-  if (!rec || rec.type !== 'user' || rec.isMeta || rec.isSidechain) return '';
+  if (!isTranscriptUser(rec)) return '';
   const c = rec.message && rec.message.content;
   let text = '';
   if (typeof c === 'string') text = c;
@@ -191,4 +195,4 @@ function groupOf(session, now) {
   return 'Earlier';
 }
 
-module.exports = { listSessions, ageLabel, groupOf, isUuid, titleFrom };
+module.exports = { listSessions, ageLabel, groupOf, isUuid, titleFrom, isTranscriptUser };

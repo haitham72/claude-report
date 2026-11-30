@@ -7,7 +7,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const { titleFrom } = require('./sessions');
+const { isTranscriptUser, titleFrom } = require('./sessions');
 // Claude Code honours CLAUDE_CONFIG_DIR; every reader of ~/.claude goes through this.
 const claudeDir = () => process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
 const MAX_PROMPT_CHARS = 400;
@@ -103,8 +103,29 @@ function projectId(root) {
 function promptText(msg) {
   const c = msg && msg.content;
   if (typeof c === 'string') return c;
-  if (!Array.isArray(c) || c.some((p) => p.type === 'tool_result')) return '';
-  return c.filter((p) => p.type === 'text').map((p) => p.text).join('\n');
+  if (!Array.isArray(c) || c.some((p) => p?.type === 'tool_result')) return '';
+  return c.filter((p) => p?.type === 'text' && typeof p.text === 'string').map((p) => p.text).join('\n');
+}
+
+const QUEUED_MIRROR_MS = 5000;
+
+function withoutQueuedMirrors(candidates) {
+  const delivered = new Map();
+  for (const candidate of candidates) {
+    const { text, queued } = candidate;
+    if (queued) continue;
+    if (!delivered.has(text)) delivered.set(text, []);
+    delivered.get(text).push(candidate);
+  }
+  return candidates.filter(({ text, at, queued }) => {
+    if (!queued) return true;
+    const matches = delivered.get(text);
+    const mirror = matches?.findIndex((candidate) => Math.abs(candidate.at - at) <= QUEUED_MIRROR_MS) ?? -1;
+    if (mirror === -1) return true;
+    matches[mirror].mirrored = true;
+    matches.splice(mirror, 1);
+    return false;
+  });
 }
 
 function isRealPrompt(t, deep) {
@@ -150,7 +171,7 @@ function scanPeriod(from, to, { identifyProjects = false, deep = false } = {}) {
     let first = null;
     let last = null;
     const tokens = { input: 0, output: 0, cacheRead: 0, cacheCreate: 0, turns: 0 };
-    const prompts = [];
+    const promptCandidates = [];
     const interruptions = [];
     const days = {};
     const turnDays = {};
@@ -229,7 +250,7 @@ function scanPeriod(from, to, { identifyProjects = false, deep = false } = {}) {
         const model = shortModel(r.message.model);
         if (model) models[model] = (models[model] || 0) + side + (u.output_tokens || 0);
         countTools(r.message.content);
-      } else if (r.type === 'user' && !r.isMeta && !r.isSidechain) {
+      } else if (isTranscriptUser(r)) {
         for (const b of Array.isArray(r.message && r.message.content) ? r.message.content : []) {
           const name = b && b.type === 'tool_result' && b.is_error ? toolNames[b.tool_use_id] : '';
           if (name && tools[name]) tools[name].fails += 1;
@@ -237,15 +258,23 @@ function scanPeriod(from, to, { identifyProjects = false, deep = false } = {}) {
         const raw = promptText(r.message).trim();
         const t = deep ? stripDeepContext(raw) : raw;
         if (!sub && identifyProjects && t.startsWith('[Request interrupted')) interruptions.push({ at: d.toISOString(), source: 'claude' });
-        if (!sub && isRealPrompt(t, deep) && !isEnvLeak(t)) {
-          prompts.push(deep ? deepPrompt(t, d.toISOString(), sessionId, 'claude')
-            : { at: d.toISOString(), text: redact(t).slice(0, identifyProjects ? 800 : MAX_PROMPT_CHARS) });
-          hoursHist[d.getHours()] += 1;
-        }
+        if (!sub && isRealPrompt(t, deep) && !isEnvLeak(t)) promptCandidates.push({ text: t, at: d, queued: false });
+      } else if (!sub && !r.isMeta && !r.isSidechain && r.type === 'attachment' &&
+          r.attachment?.type === 'queued_command' && r.attachment.origin?.kind === 'human') {
+        const raw = promptText({ content: r.attachment.prompt }).trim();
+        const t = deep ? stripDeepContext(raw) : raw;
+        if (isRealPrompt(t, deep) && !isEnvLeak(t)) promptCandidates.push({ text: t, at: d, queued: true });
       }
     }
     if (!first) continue;
     if (/claude-report-work/i.test(cwd)) continue; // our own report runs
+    const prompts = withoutQueuedMirrors(promptCandidates).map(({ text, at, queued, mirrored }) => {
+      hoursHist[at.getHours()] += 1;
+      const prompt = deep ? deepPrompt(text, at.toISOString(), sessionId, 'claude')
+        : { at: at.toISOString(), text: redact(text).slice(0, identifyProjects ? 800 : MAX_PROMPT_CHARS) };
+      if (queued || mirrored) prompt.queued = true;
+      return prompt;
+    });
 
     const name = cwd ? projectNameOf(cwd) : topDir;
     const root = gitRootOf(cwd);

@@ -31,6 +31,8 @@ function fixture() {
   put('composerData:nows', { composerId: 'nows' });
   const b = (c, id, type, at, extra = {}) => put(`bubbleId:${c}:${id}`, { bubbleId: id, type, createdAt: at, tokenCount: { inputTokens: 0, outputTokens: 0 }, ...extra });
   b('main', 'u1', 1, '2026-05-10T08:00:00.000Z', { text: 'add a login page, key sk-ant-api03-abcdefghijklmnopqrstuvwxyz123456' });
+  b('main', 'sim', 1, '2026-05-10T08:00:30.000Z', { text: 'automated bubble', isSimulatedMsg: true });
+  b('main', 'steer', 1, '2026-05-10T08:01:30.000Z', { text: 'keep the current route', isSteer: true });
   b('main', 'a1', 2, '2026-05-10T08:01:00.000Z', { tokenCount: { inputTokens: 100, outputTokens: 40 } });
   b('main', 'a2', 2, '2026-05-10T08:02:00.000Z', { tokenCount: { inputTokens: 10, outputTokens: 5 } });
   b('main', 'a3', 2, '2026-05-10T08:03:00.000Z');
@@ -52,7 +54,8 @@ test('aggregates a project from composer workspace; subcomposers add no sessions
   assert.strictEqual(p.name, 'My App');
   assert.ok(p.id);
   assert.strictEqual(p.sessions, 2); // main + the bubble-URI fallback composer; kid and bon excluded
-  assert.strictEqual(p.promptCount, 2); // main u1 + nows w1
+  assert.strictEqual(p.promptCount, 3); // main u1 and steer + nows w1
+  assert.deepStrictEqual(p.prompts.filter((prompt) => prompt.steer).map((prompt) => prompt.text), ['keep the current route']);
   assert.ok(p.prompts.every((x) => x.source === 'cursor'));
   assert.strictEqual(p.tokens.turns, 4); // 3 main + kid (its tokens still count)
   assert.strictEqual(p.tokens.input, 117);
@@ -62,7 +65,7 @@ test('aggregates a project from composer workspace; subcomposers add no sessions
   assert.strictEqual(p.models['model-x'], 155);
   assert.strictEqual(p.models['model-y'], 10);
   assert.strictEqual(Object.values(p.dailyTurns).reduce((a, b) => a + b, 0), 4);
-  assert.strictEqual(p.hours.reduce((a, b) => a + b, 0), 2);
+  assert.strictEqual(p.hours.reduce((a, b) => a + b, 0), 3);
 });
 
 test('date window excludes out-of-range bubbles', { skip }, () => {

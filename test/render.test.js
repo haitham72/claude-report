@@ -9,6 +9,7 @@ const { buildData, renderHtml, renderDocument, hours } = require('../src/render'
 const { toDocument, toFragment } = require('../src/report-document');
 const { wrapForWebview } = require('../src/webview');
 const { localDay, readDateRange, reportBounds } = require('../src/report-window');
+const { collectGit } = require('../src/git-evidence');
 
 const tokens = { input: 10, output: 5, cacheRead: 80, cacheCreate: 10, turns: 3 };
 const scan = { projects: [{ name: 'a</script>b', totalTokens: 105, sessions: 1, promptCount: 5, daily: { '03': 105 }, cache: { cold: 0, rebuilt: 0, afterIdle: 0, starts: 1 }, tokens }] };
@@ -208,6 +209,19 @@ test('git evidence is capped per project, shown in UTC and flags an unknown auth
   assert.match(app.innerHTML, /author email not set/);
   assert.match(app.innerHTML, /gone · Git history unavailable/);
   assert.match(app.innerHTML, /25 commits/);
+});
+
+test('duplicate repository paths produce one commit in the KPI and evidence', () => {
+  const root = path.resolve('SampleRepo');
+  const duplicate = process.platform === 'win32' ? root.toLowerCase() : root;
+  const at = '2026-11-18T12:00:00Z';
+  const spawn = (_git, args) => ({ status: 0, stdout: args.includes('config') ? 'alex@example.test' :
+    ['a'.repeat(40), at, at, 'alex@example.test', 'Add fixture'].join('\t') });
+  const projects = [{ name: 'Sample', repositories: [root, duplicate] }];
+  const evidence = collectGit(projects, '2026-11', new Date('2026-11-20T12:00:00Z'), spawn);
+  const { app } = mount({ days: [], projects: [{ name: 'Sample', tokens: 1, git: evidence.Sample }] });
+  assert.match(app.innerHTML, /<b>1<\/b><span>recorded commit<\/span>/);
+  assert.strictEqual(app.innerHTML.match(/Add fixture/g)?.length, 1);
 });
 
 test('busy reports list every project and open everything for print', () => {

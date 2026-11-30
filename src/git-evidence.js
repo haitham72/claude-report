@@ -41,8 +41,11 @@ function collectGit(projects, month, now = new Date(), spawn = spawnSync, dateRa
   const cache = new Map();
   return Object.fromEntries(projects.map((project) => {
     const repositories = [];
-    for (const root of new Set(project.repositories || [])) {
+    const seen = new Set();
+    for (const root of project.repositories || []) {
       const key = process.platform === 'win32' ? root.toLowerCase() : root;
+      if (seen.has(key)) continue;
+      seen.add(key);
       if (!cache.has(key)) cache.set(key, readRepository(root, from, to, spawn));
       repositories.push(cache.get(key));
     }
