@@ -7,6 +7,7 @@ node_modules/
 out/
 /Report_*.html
 design/ref/
+design/samples/
 
 # Built from your real data by design/build-preview.js
 design/panel-preview.html

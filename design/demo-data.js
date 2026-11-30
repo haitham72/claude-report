@@ -216,4 +216,75 @@ function demo(now = new Date()) {
   return { projects, days, sessions: sessions(), local: local(), reports: REPORTS, overview: OVERVIEW, user: 'alex.m', dayKey };
 }
 
-module.exports = { demo, planHistory };
+const sampleProjects = [
+  ['Storefront', 'Corrected checkout totals for mixed discounts and rebuilt the image gallery for mobile.',
+    ['The first gallery patch passed desktop checks and broke swipe navigation on mobile.'], ['Capture mobile viewport expectations before asking for UI changes.'],
+    [
+      ['Bug fixes', 'Correct checkout rounding', 'Added fixtures for mixed discounts and compared receipt totals with the ledger.', 240, 55, 'verified', 'Receipt fixtures and ledger comparison passed.'],
+      ['Features', 'Rebuild the product gallery', 'Reused existing image loading and kept keyboard focus on the selected thumbnail.', 360, 110, 'verified', 'Keyboard and mobile swipe checks passed.'],
+      ['Tests', 'Cover stacked discounts', 'Added cases for free shipping, percentage discounts and a zero balance.', 75, 25, 'recorded', 'Work log records three new cases.']
+    ], ['Correct rounding for mixed discounts', 'Keep thumbnail focus when navigating', 'Add stacked discount fixtures', 'Preserve mobile gallery swipe', 'Handle missing product thumbnails', 'Update checkout copy']],
+  ['Payments API', 'Added bounded retry behavior and traced a refund mismatch to the report query.',
+    ['The first retry proposal ignored duplicate events, which added a review pass.'], ['Provide replay and idempotency constraints in the first request.'],
+    [
+      ['Features', 'Add bounded webhook retries', 'Implemented backoff for transient errors and preserved the existing idempotency keys.', 360, 90, 'verified', 'Replay and duplicate-event tests passed.'],
+      ['Bug fixes', 'Correct duplicate refund totals', 'Traced the reporting join and checked it against two synthetic ledger entries.', 140, 40, 'recorded', 'Work log records the corrected query.'],
+      ['Code review', 'Review idempotency keys', 'Walked through delayed and repeated events and added a review note for each.', null, null, 'recorded', 'Review notes list the edge cases.']
+    ], ['Bound webhook retry attempts', 'Retain idempotency keys across retries', 'Correct refund query join', 'Add duplicate event replay test', 'Document transient error codes', 'Add retry counters']],
+  ['Mobile App', 'Released dark settings screens and moved permission requests until after onboarding.',
+    ['Generated snapshots missed the first-launch state and needed another device run.'], ['Pair a first-launch recording with each permission change.'],
+    [
+      ['Features', 'Ship dark mode for settings', 'Applied semantic tokens across settings and corrected three low-contrast controls.', 300, 105, 'recorded', 'Work log records the settings release.'],
+      ['Bug fixes', 'Move the permission request', 'Delayed the notification request until the user completed onboarding.', 95, 30, 'verified', 'First-launch smoke test passed.'],
+      ['Documentation', 'Draft mobile release notes', 'Grouped merged changes into short descriptions for the release checklist.', null, null, 'recorded', 'Release checklist contains the draft.']
+    ], ['Apply settings theme tokens', 'Defer notifications until onboarding', 'Keep permission state on restart', 'Add first-launch smoke test', 'Update mobile release notes', 'Fix settings divider contrast']],
+  ['Docs Site', 'Wrote an upgrade guide and added a changelog page with links to prior releases.',
+    [], ['Ask a teammate to follow the guide on a clean install.'],
+    [
+      ['Documentation', 'Write the migration guide', 'Turned breaking changes into steps and tried them on a fresh sample workspace.', 240, 75, 'verified', 'Fresh-workspace migration check passed.'],
+      ['Documentation', 'Draft the changelog page', 'Summarized release notes and linked changes to the matching version.', 100, 30, 'recorded', 'Work log records the changelog draft.'],
+      ['Tests', 'Check guide links', 'Ran link checks across the guide and corrected moved reference pages.', null, null, 'verified', 'Link check passed.']
+    ], ['Write version upgrade steps', 'Add changelog archive', 'Fix guide reference links', 'Add clean-install example', 'Group archived release notes', 'Update docs table of contents']],
+  ['Data Pipeline', 'Reduced nightly import time by batching writes and added a guard for missing columns.',
+    ['The first batch size exceeded the staging memory budget and had to be reduced.'], ['Set memory and run-time limits before asking for import changes.'],
+    [
+      ['Features', 'Batch nightly import writes', 'Used staging profiles to choose a batch size below the memory limit.', 480, 150, 'verified', 'Staging import met run-time and memory targets.'],
+      ['Bug fixes', 'Handle a renamed source column', 'Returned a clear error when the import schema could not map a renamed field.', 100, 35, 'recorded', 'Work log notes the new schema check.'],
+      ['Research', 'Compare queue options', 'Compared retry and ordering guarantees for two job queues before choosing a prototype.', 150, 65, 'estimated', 'Comparison notes recorded. Both times are AI estimates.']
+    ], ['Batch writes for nightly imports', 'Add schema mismatch diagnostics', 'Track staging import duration', 'Pin fixture memory ceiling', 'Compare job queue behavior', 'Refresh import test data']],
+  ['Design System', 'Migrated components to semantic color tokens and checked the updated palette.',
+    [], ['Run the contrast check before opening component reviews.'],
+    [
+      ['Features', 'Migrate semantic color tokens', 'Replaced color aliases with semantic tokens and kept a temporary compatibility map.', 300, 90, 'verified', 'Component and contrast checks passed.'],
+      ['Code review', 'Audit palette contrast', 'Checked text, controls and status labels against light and dark surfaces.', 100, 30, 'recorded', 'Review notes list the checked pairs.'],
+      ['Other', 'Sort component feedback', 'Grouped test feedback into follow-up issues for each affected component.', null, null, 'recorded', 'Issue tracker contains the grouped feedback.']
+    ], ['Replace legacy color aliases', 'Keep compatibility token map', 'Check status label contrast', 'Group component feedback', 'Update button examples', 'Document token lifecycle']]
+];
+
+function onePageDemo() {
+  const now = new Date(2026, 10, 30, 12);
+  const data = demo(now);
+  return {
+    now,
+    user: 'Alex Morgan',
+    projects: sampleProjects.map(([name, summary, didntWork, nextMonth, examples, commits], index) => ({
+      ...data.projects[index],
+      name,
+      daily: Object.fromEntries(Object.entries(data.projects[index].daily).filter(([day]) => {
+        const weekday = new Date(day + 'T12:00:00').getDay();
+        return weekday > 0 && weekday < 6;
+      })),
+      report: {
+        summary, didntWork, nextMonth,
+        examples: examples.map(([category, task, detail, without, withAI, status, basis]) =>
+          ({ category, task, detail, without, withAI, status, basis }))
+      },
+      git: {
+        count: commits.length,
+        repositories: [{ name, commits: commits.map((subject, i) => ({ subject, date: 27 - i * 3 })) }]
+      }
+    }))
+  };
+}
+
+module.exports = { demo, planHistory, onePageDemo };
