@@ -2,7 +2,7 @@
 
 All notable changes are listed here, newest first.
 
-## Unreleased
+## 0.12.9
 
 - Added a one-page monthly AI report with project colours, ranked timed examples, editable monthly notes and a collapsible Details appendix. PDF exports can include the appendix.
 - Each timed example shows hours (one decimal), where its times came from (self-reported or AI estimate) and how much faster it was. A project strip gives each project one line, a legend explains the statuses, and the time-saved tile shows the change from the previous month when that report exists.
