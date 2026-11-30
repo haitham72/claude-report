@@ -14,17 +14,30 @@ const tokens = { input: 10, output: 5, cacheRead: 80, cacheCreate: 10, turns: 3 
 const scan = { projects: [{ name: 'a</script>b', totalTokens: 105, sessions: 1, promptCount: 5, daily: { '03': 105 }, cache: { cold: 0, rebuilt: 0, afterIdle: 0, starts: 1 }, tokens }] };
 
 // A small stand-in for the page: just the elements the report script looks up.
-function mount(data, { hash = '', details = [] } = {}) {
+function mount(data, { hash = '', details = [], edit = false } = {}) {
   const [dataScript, script] = [...renderHtml(data).matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map((match) => match[1]);
   const svg = { clientWidth: 380, parentNode: {}, setAttribute() {}, addEventListener() {} };
   const legend = { innerHTML: '', children: [], addEventListener() {} };
   const table = { innerHTML: '' };
   const picker = { value: '', addEventListener(_event, listener) { this.change = listener; } };
-  const app = { innerHTML: '', addEventListener() {}, querySelectorAll: (selector) => selector === 'details' ? details : [] };
+  const appListeners = {};
+  const app = {
+    innerHTML: '',
+    addEventListener(event, listener) { appListeners[event] = listener; },
+    querySelectorAll: (selector) => selector === 'details' ? details : []
+  };
   const elements = { 'report-data': { textContent: dataScript }, 'chart-project': picker, chart: svg, legend, 'chart-table': table, app };
-  const sandbox = { document: { getElementById: (id) => elements[id] }, window: { addEventListener() {} }, location: { hash } };
+  const windowListeners = {};
+  const scrollCalls = [];
+  const win = {
+    ...(edit ? { CLAUDE_REPORT_EDIT: true } : {}),
+    scrollY: 0,
+    scrollTo(x, y) { scrollCalls.push([x, y]); },
+    addEventListener(event, listener) { (windowListeners[event] ||= []).push(listener); }
+  };
+  const sandbox = { document: { getElementById: (id) => elements[id] }, window: win, location: { hash } };
   runInNewContext(script, sandbox);
-  return { app, svg, legend, table, picker, elements, sandbox, script };
+  return { app, svg, legend, table, picker, elements, sandbox, script, appListeners, windowListeners, scrollCalls };
 }
 
 const example = (overrides) => ({ task: 'Task', basis: 'Prompt 2026-11-05 09:12Z', withoutAI: '4 h', withAI: '1 h', a: 4, b: 1, ...overrides });
@@ -197,15 +210,17 @@ test('git evidence is capped per project, shown in UTC and flags an unknown auth
   assert.match(app.innerHTML, /25 commits/);
 });
 
-test('busy reports list a few projects first and open everything for print', () => {
+test('busy reports list every project and open everything for print', () => {
   const projects = Array.from({ length: 9 }, (_, i) => ({ name: 'P' + i, tokens: 100 - i, report: report([example({ status: 'recorded' })]) }));
   const opened = [{ open: false }, { open: false }];
   const { app } = mount({ days: [], projects }, { hash: '#print', details: opened });
-  assert.match(app.innerHTML, /Show 4 more projects/);
+  assert.doesNotMatch(app.innerHTML, /more projects/);
+  assert.match(app.innerHTML, /id="p-P8"/);
   assert.match(app.innerHTML, /id="tgl"/);
   assert.deepEqual(opened.map((item) => item.open), [true, true]);
   assert.equal(mount({ days: [], projects: [projects[0]] }).app.innerHTML.includes('id="tgl"'), false);
-  assert.match(mount({ days: [], projects: [projects[0]] }).app.innerHTML, /class="card proj" id="p-P0" style="--pc:var\(--c0\)" open/);
+  // Project cards start collapsed, even when the report has a single project.
+  assert.match(mount({ days: [], projects: [projects[0]] }).app.innerHTML, /class="card proj" id="p-P0" style="--pc:var\(--c0\)">/);
 });
 
 test('report text colours meet WCAG AA contrast in light and dark', () => {
@@ -244,4 +259,230 @@ test('advice is its own section with official links only, and collapsed rows car
 test('buildData keeps dailyTurns for turn-only sources', () => {
   const d = buildData({ month: '2026-11', scan: { projects: [{ name: 'x', totalTokens: 0, sessions: 1, promptCount: 2, dailyTurns: { '2026-11-02': 2 } }] }, now: new Date(2026, 10, 18) });
   assert.deepStrictEqual(d.projects[0].dailyTurns, { '2026-11-02': 2 });
+});
+
+test('custom title and periodLabel are escaped in the header and update document.title', () => {
+  const base = {
+    days: ['2026-11-01'],
+    label: 'November 2026',
+    range: '1 Nov to 18 Nov',
+    user: 'sam',
+    projects: [{ name: 'Alpha', tokens: 10 }, { name: 'Beta', tokens: 5 }],
+    title: 'Alpha </script><b>Report</b>',
+    periodLabel: 'Sprint <b>1</b> </script>'
+  };
+  const rawHtml = renderHtml(base);
+  const dataBlock = rawHtml.split('id="report-data">')[1].split('</script>')[0];
+  assert.ok(!dataBlock.includes('</script'));
+
+  const withUser = mount(base);
+  assert.ok(withUser.app.innerHTML.includes('<h1>Alpha &lt;/script&gt;&lt;b&gt;Report&lt;/b&gt;</h1>'));
+  assert.ok(withUser.app.innerHTML.includes('<p class="sub"><b>sam</b> · Sprint &lt;b&gt;1&lt;/b&gt; &lt;/script&gt;</p>'));
+  assert.strictEqual(withUser.sandbox.document.title, 'Alpha </script><b>Report</b>');
+
+  const withoutUser = mount({ ...base, user: '' });
+  assert.ok(withoutUser.app.innerHTML.includes('<p class="sub">Sprint &lt;b&gt;1&lt;/b&gt; &lt;/script&gt;</p>'));
+});
+
+test('header falls back to the default title and subtitle when title and periodLabel are absent', () => {
+  const legacy = {
+    days: ['2026-11-01'],
+    label: 'November 2026',
+    range: '1 Nov to 18 Nov',
+    user: 'sam',
+    projects: [{ name: 'Alpha', tokens: 10 }, { name: 'Beta', tokens: 5 }]
+  };
+  const page = mount(legacy);
+  assert.ok(page.app.innerHTML.includes('<h1>AI report · Alpha, Beta</h1>'));
+  assert.ok(page.app.innerHTML.includes('<p class="sub"><b>sam</b> · November 2026 · 1 Nov to 18 Nov</p>'));
+  assert.strictEqual(page.sandbox.document.title, undefined);
+
+  const customRangeNoUser = mount({
+    ...legacy,
+    user: '',
+    dateRange: { from: '2026-10-31', to: '2026-11-02' },
+    label: '31 Oct to 2 Nov 2026',
+    range: '31 Oct to 2 Nov 2026',
+    projects: [
+      { name: 'Alpha', tokens: 10 },
+      { name: 'Beta', tokens: 5 },
+      { name: '2026-folder', tokens: 4 },
+      { name: 'Delta', tokens: 3 }
+    ]
+  });
+  assert.ok(customRangeNoUser.app.innerHTML.includes('<h1>AI report</h1>'));
+  assert.ok(customRangeNoUser.app.innerHTML.includes('<p class="sub">31 Oct to 2 Nov 2026</p>'));
+});
+
+function k1Fixture() {
+  return {
+    days: ['2026-11-01', '2026-11-02'],
+    label: 'November 2026',
+    range: '1 Nov to 2 Nov',
+    user: 'sam',
+    overview: {
+      summary: 'Built Alpha and Beta.',
+      goal: 'Ship milestones.',
+      achievement: 'Cut turnaround.',
+      advice: {
+        strength: { text: 'Clear checks.', evidence: 'Alpha: stated tests.' },
+        watch: { text: 'Short prompts.', evidence: 'Beta: terse asks.', topic: 'context' },
+        habit: { text: 'State constraints.', topic: 'context' },
+        links: [{ title: 'Prompting best practices', url: 'https://platform.claude.com/docs/x' }]
+      }
+    },
+    promptingReview: { effort: 'high', scope: 'user messages', summary: 'Clear goals across projects.' },
+    projects: [
+      {
+        id: 'proj-alpha',
+        name: 'Alpha',
+        tokens: 1000,
+        prompts: 4,
+        daily: { '2026-11-01': 1000 },
+        report: {
+          source: 'local',
+          summary: 'Shipped core.',
+          usedFor: ['Drafted tests'],
+          didntWork: ['Flaky stub'],
+          nextMonth: ['Add docs'],
+          examples: [
+            { task: 'Built "parser" <v1>', detail: 'Added parser.', basis: 'Prompt 2026-11-01 09:00Z', withoutAI: '4 h', withAI: '1 h', a: 4, b: 1, status: 'verified' },
+            { task: 'Empty fields check', detail: '', basis: '', status: 'recorded' },
+            { task: 'Requested item', status: 'requested' }
+          ]
+        },
+        promptReview: {
+          summary: 'Focused asks.',
+          strengths: ['P1: Clear test.'],
+          opportunities: ['P2: Add file path.'],
+          prompts: 4,
+          sessions: 1,
+          split: 'single batch',
+          references: [{ id: 'P1', at: '2026-11-01T09:00:00Z', source: 'claude' }],
+          strengthItems: [{ id: 'P1', quote: 'run node --test', text: 'Clear test.' }],
+          opportunityItems: [],
+          contextFiles: ['CLAUDE.md']
+        }
+      },
+      {
+        name: 'Beta "1" <tag>',
+        tokens: 800,
+        prompts: 2,
+        daily: { '2026-11-02': 800 },
+        report: report([], { summary: 'Empty lists.' })
+      },
+      { name: '2026-folder', tokens: 600, prompts: 1, daily: { '2026-11-01': 600 } },
+      { name: 'Gamma', tokens: 500, prompts: 1, daily: { '2026-11-01': 500 }, report: report([example({ status: 'recorded' })]) },
+      { name: 'Delta', tokens: 400, prompts: 1, daily: { '2026-11-01': 400 }, report: report([example({ status: 'recorded' })]) },
+      { name: 'Epsilon', tokens: 300, prompts: 1, daily: { '2026-11-01': 300 }, report: report([example({ status: 'recorded' })]) }
+    ]
+  };
+}
+
+test('without CLAUDE_REPORT_EDIT, rendered HTML contains zero edit hooks and matches baseline structure', () => {
+  const data = k1Fixture();
+  const fullHtml = renderHtml(data);
+  const { app, sandbox } = mount(data);
+  assert.strictEqual(sandbox.window.ClaudeReport, undefined);
+  const staticPart = fullHtml.split('<script>')[0];
+  for (const needle of ['data-edit', 'data-anchor', 'data-add', 'edit-add']) {
+    assert.ok(!app.innerHTML.includes(needle), `unexpected ${needle} in app.innerHTML`);
+    assert.ok(!staticPart.includes(needle), `unexpected ${needle} in static HTML`);
+  }
+  assert.ok(app.innerHTML.includes('<h1>AI report</h1>'));
+  assert.ok(app.innerHTML.includes('<p class="sub"><b>sam</b> · November 2026 · 1 Nov to 2 Nov</p>'));
+  assert.ok(app.innerHTML.includes('<div class="ov-row ov-achievement"><dt>Achievement</dt><dd>Cut turnaround.<p class="outcome">Across 6 examples: 1 verified · 4 recorded · 1 requested only</p></dd></div>'));
+  assert.ok(!app.innerHTML.includes('more projects'));
+  assert.ok(app.innerHTML.includes('<section class="block" id="advice">'));
+  assert.ok(app.innerHTML.includes('<section class="block" id="prompting">'));
+  assert.ok(!app.innerHTML.includes('id="p-proj-alpha" style="--pc:var(--c0)" open'));
+});
+
+test('with CLAUDE_REPORT_EDIT, emits all Contract K1 hooks, escapes values, and supports ClaudeReport.render', () => {
+  const data = k1Fixture();
+  const page = mount(data, { edit: true });
+  const { app, svg, sandbox, appListeners, windowListeners, scrollCalls } = page;
+  const html = app.innerHTML;
+
+  // All 15 data-edit fields
+  const fields = [
+    'title', 'periodLabel',
+    'overview.summary', 'overview.goal', 'overview.achievement',
+    'project.name', 'project.summary',
+    'example.task', 'example.detail', 'example.basis', 'example.withAI', 'example.withoutAI',
+    'usedFor', 'didntWork', 'nextMonth'
+  ];
+  for (const f of fields) {
+    assert.ok(html.includes(`data-edit="${f}"`), `missing data-edit="${f}"`);
+  }
+
+  // All 12 data-anchor kinds
+  const anchors = [
+    'header', 'overview', 'overview.summary', 'overview.goal', 'overview.achievement',
+    'project', 'example', 'usedFor', 'didntWork', 'nextMonth', 'advice', 'prompting'
+  ];
+  for (const a of anchors) {
+    assert.ok(html.includes(`data-anchor="${a}"`), `missing data-anchor="${a}"`);
+  }
+
+  // data-add placeholders (present on both populated and empty projects)
+  for (const kind of ['example', 'usedFor', 'didntWork', 'nextMonth']) {
+    assert.ok(html.includes(`data-add="${kind}" data-k="proj-alpha"`), `missing data-add="${kind}" on proj-alpha`);
+    assert.ok(html.includes(`data-add="${kind}" data-k="Beta &quot;1&quot; &lt;tag&gt;"`), `missing data-add="${kind}" on Beta`);
+  }
+
+  // Project cards start collapsed in edit mode too
+  assert.ok(html.includes('<details class="card proj" id="p-proj-alpha" style="--pc:var(--c0)" data-anchor="project" data-k="proj-alpha">'));
+  assert.ok(!html.includes('more projects'), 'every project is listed');
+  assert.ok(html.includes('<div class="card plain" style="--pc:var(--c2)" data-anchor="project" data-k="2026-folder">'));
+
+  // Non-editable labels stay outside editSpan
+  assert.ok(html.includes('<p class="sub"><b>sam</b> · <span data-edit="periodLabel">November 2026 · 1 Nov to 2 Nov</span></p>'));
+  assert.ok(html.includes('<span data-edit="overview.achievement">Cut turnaround.</span><p class="outcome">Across 6 examples:'));
+  assert.ok(html.includes('<span class="pname"><span data-edit="project.name" data-k="proj-alpha">Alpha</span><span class="tag">local draft</span></span>'));
+  assert.ok(html.includes('<h5><span data-edit="example.task" data-k="proj-alpha" data-i="0">Built &quot;parser&quot; &lt;v1&gt;</span><span class="chip verified">Verified ✓</span></h5>'));
+  assert.ok(html.includes('<span>Without AI · <span data-edit="example.withoutAI" data-k="proj-alpha" data-i="0">4 h</span> (estimate)</span>'));
+  assert.ok(html.includes('<span>With AI · <span data-edit="example.withAI" data-k="proj-alpha" data-i="0">1 h</span> (estimate)</span>'));
+  assert.ok(html.includes('<span><b>saves 3 h</b></span>'));
+
+  // Empty detail, basis, and time chip placeholders on recorded examples, and no time block on requested
+  assert.ok(html.includes('<p><span data-edit="example.detail" data-k="proj-alpha" data-i="1"></span></p>'));
+  assert.ok(html.includes('<p class="evid"><span class="lbl">Evidence</span><span data-edit="example.basis" data-k="proj-alpha" data-i="1"></span></p>'));
+  assert.ok(html.includes('<span>Without AI · <span data-edit="example.withoutAI" data-k="proj-alpha" data-i="1"></span></span>'));
+  assert.ok(html.includes('<span>With AI · <span data-edit="example.withAI" data-k="proj-alpha" data-i="1"></span></span>'));
+  assert.match(html, /<article class="ex" data-anchor="example" data-k="proj-alpha" data-i="2"><h5><span data-edit="example\.task" data-k="proj-alpha" data-i="2">Requested item<\/span><span class="chip requested">Requested<\/span><\/h5><p><span data-edit="example\.detail" data-k="proj-alpha" data-i="2"><\/span><\/p><p class="evid"><span class="lbl">Evidence<\/span><span data-edit="example\.basis" data-k="proj-alpha" data-i="2"><\/span><\/p><\/article>/);
+
+  // Escaping in data-k and text; contextFiles in promptingReview remain non-editable
+  assert.ok(html.includes('<span data-edit="project.name" data-k="Beta &quot;1&quot; &lt;tag&gt;">Beta &quot;1&quot; &lt;tag&gt;</span>'));
+  assert.ok(html.includes('<h4>Context files</h4><ul><li>CLAUDE.md</li></ul>'));
+
+  // Click inside [data-edit] inside <summary> prevents <details> toggle
+  let prevented = false;
+  appListeners.click({ target: { closest: (sel) => (sel === '[data-edit]' || sel === 'summary') ? {} : null }, preventDefault() { prevented = true; } });
+  assert.strictEqual(prevented, true);
+  let nonEditPrevented = false;
+  appListeners.click({ target: { closest: (sel) => sel === 'summary' ? {} : null }, preventDefault() { nonEditPrevented = true; } });
+  assert.strictEqual(nonEditPrevented, false);
+
+  // Missing overview still renders overview anchor card in EDIT mode
+  const noOverview = mount({ days: ['2026-11-01'], projects: [{ name: 'Alpha', tokens: 10 }] }, { edit: true });
+  assert.ok(noOverview.app.innerHTML.includes('<section class="block" id="overview" data-anchor="overview"><div class="title"><h2>Overview</h2></div><div class="card"></div></section>'));
+
+  // ClaudeReport.render(D2) replaces content, preserves scroll, re-binds chart, and does not duplicate window listeners
+  assert.strictEqual(windowListeners.resize.length, 1);
+  sandbox.window.scrollY = 240;
+  const d2 = {
+    ...data,
+    title: 'Updated Title',
+    projects: [{ id: 'proj-alpha', name: 'Alpha', tokens: 5000000, prompts: 4, daily: { '2026-11-01': 5000000 }, report: { ...data.projects[0].report, summary: 'Updated summary.' } }]
+  };
+  sandbox.window.ClaudeReport.render(d2);
+  assert.deepStrictEqual(scrollCalls, [[0, 240]]);
+  assert.strictEqual(windowListeners.resize.length, 1);
+  assert.ok(app.innerHTML.includes('<span data-edit="title">Updated Title</span>'));
+  assert.ok(app.innerHTML.includes('<span data-edit="project.summary" data-k="proj-alpha">Updated summary.</span>'));
+  assert.match(svg.innerHTML, /data-v="5000000"/);
+  svg.innerHTML = '';
+  windowListeners.resize[0]();
+  assert.match(svg.innerHTML, /data-v="5000000"/);
 });

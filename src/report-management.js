@@ -75,7 +75,7 @@ function createReportManager({ vscode, home, openReport, runExport, editReport, 
       const actions = [
         { label: 'Open report', run: () => openReport(month, run) },
         { label: 'Export', run: () => runExport(month, run) },
-        { label: 'Edit projects', run: () => editReport(month, run, record) },
+        { label: 'Edit report', run: () => editReport(month, run) },
         { label: 'Enhance report', run: () => enhanceReport(month, run, record) }
       ];
       if (record.data.failures?.length) {
@@ -123,7 +123,17 @@ function createReportManager({ vscode, home, openReport, runExport, editReport, 
     }
   }
 
-  return { manage, archivedReports };
+  // The Remove button on a saved-report row: the same confirmation as Manage → Delete saved report.
+  async function remove(month, run = '') {
+    try {
+      const record = loadRun(home, month, run);
+      await deleteSavedReport(month, run, record.data.label || month);
+    } catch (error) {
+      window.showErrorMessage(`Claude Report: ${error.message}`);
+    }
+  }
+
+  return { manage, archivedReports, remove };
 }
 
 module.exports = { createReportManager };

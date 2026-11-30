@@ -30,7 +30,7 @@ Cloud reports follow the provider account's usage and billing settings. If your 
 
 **Quick** creates the normal report. **Deep** saves the project cards first, runs a separate prompting review with its own context, and saves the synthesized report as a revision. You can also choose **Run Deep prompting review** from any saved report.
 
-**Date range** defaults to this month. Choose **Custom…** to enter inclusive start and end dates. The selected dates apply to the project list, report activity, and any later Deep review or enhancement of that report.
+**Date range** defaults to this month. Choose **Custom…** to open the inline date-range panel in the sidebar, with preset chips (**Last 7 days**, **Last 30 days**, **Last month**), inclusive **From** and **To** date inputs, and **Apply** / **Cancel** buttons. Choose **This month** to return to the current month. The selected dates apply to the project list, report activity, and any later Deep review or enhancement of that report.
 
 | Deep review depth | Evidence in each project request |
 | --- | --- |
@@ -52,26 +52,40 @@ A project comes from the working directory in a supported activity source, group
 
 ## Manage a saved report
 
-Open a saved report's menu in the **Report** tab.
+Each saved report in the **Report** tab has **Edit**, **Export** and **Remove** buttons. **Remove** asks before moving the report to Trash; exported copies are kept. **More** opens the menu with the remaining actions. Reports list every project, with the cards collapsed.
 
 | Action | What happens |
 | --- | --- |
 | Open report | Opens the saved run in the editor |
 | Export | Exports the chosen run with the settings in **Output**. You can re-export older reports with the current layout |
 | Manage exported copies | Shows copies saved by the extension, with actions to reveal a copy, remove its history entry, or move the file to Trash |
-| Edit projects | Saves an edited report as a new revision. You can rename or remove a project, edit its summary, or update its examples, time evidence, AI uses and notes |
+| Edit report | Opens the report in its tab in edit mode: click text to change it, hover a section to comment, apply comments with Sonnet, and save the result as a new revision |
 | Enhance report | Rewrites all projects or the projects you select using the chosen cloud model and effort, or a local engine, model and supported thinking setting |
 | Retry failed projects | Runs the enhancement workflow for projects that failed in a partial report |
-| Runtime log | Opens the Claude Report output with elapsed times for run stages and model requests, plus context size when available |
+| Runtime log | Opens the Claude Report output with elapsed times for run stages and model requests, context size when available, and—when `actualUsage` was recorded—per-model token/unit rows (`in`, `out`, `cache read`, `cache write`), 5-hour and weekly measured vs estimated plan comparisons, and the shared account-usage caveat |
 | Compare with previous revision | Shows what changed from the revision's parent while it is still saved |
 | Hide from history | Moves the run to **Hidden reports**, where you can restore it |
 | Delete saved report | Moves the selected run's files to Trash. Exported copies stay in their folders |
 
-Enhancement of all projects also writes a new monthly overview when every project succeeds. A project edit or an enhancement whose scope or results cover only part of the report marks the overview as needing review. Each revision has its own history entry. Use **Cancel** in the Report tab to stop an active generation or enhancement.
+Enhancement of all projects also writes a new monthly overview when every project succeeds. An enhancement whose scope or results cover only part of the report marks the overview as needing review. Editing a saved report keeps the existing overview text: changing project content or removing a project marks the overview as needing review unless you also edit an overview card or check **Overview is up to date**, while a project rename or headline edit alone never marks it stale. Each revision has its own history entry. Use **Cancel** in the Report tab to stop an active generation or enhancement.
 
-**Progress** opens when a run starts. **List** shows project statuses and **Flow** groups them under the report phases. Your selected view is remembered. A completed run shows its elapsed time and **Open report**. Partial results stay expanded with **Retry failed**.
+**Progress** opens when a run starts. **List** shows project statuses and **Flow** groups them under the report phases. Your selected view is remembered. A completed (or cancelled) run shows its elapsed time and **Open report**, plus a post-run actual usage summary line (for example `182k tokens · Haiku ×6 · Sonnet ×1 · 5-hour 31% → 36% (+5%; tokens suggest 3–6%)`, or `runs on this computer — no plan usage` for Local runs) with a **Details** toggle. Expanding **Details** shows the per-model request and token breakdown (`in`, `out`, `cache read`, `cache write`, and weighted units, noting any failed or unreported requests), 5-hour and weekly measured vs estimated comparisons (including concurrent local activity attribution or `stale` / `reset` / `unavailable` reasons), a cache-read weight note when cache reads dominate, and the shared account-usage caveat. Saved-report rows in the **Report** tab also append this usage summary line (`usageLine`) to their tooltip. Partial results stay expanded with **Retry failed**.
 
 New runs keep a private redacted sample of up to 60 prompts for each project, with the time the original scan stopped. Enhancement uses that sample. For older reports without a sample, Claude Report rebuilds evidence from activity still available for the original reporting period and marks the run as using rebuilt evidence.
+
+## Edit a saved report
+
+A saved report opens in its own tab. Press **✎ Edit report** in the corner of that tab, or choose **Edit report** from the report's ⋯ menu, and the same page switches into edit mode. It still looks like the report: the editing controls use the report's own colours and follow its Light, Dark or System theme. **Done** switches back to reading mode and asks you to save or discard first if anything is unsaved. Exported files never contain the Edit button or any editing controls; export again after saving a revision.
+
+- **Rename a project**: Hover the project and choose **✎ Rename**, or click its name, which has a dotted underline. Type the new name and press Enter.
+- **Edit text in place**: Click any text to change it: the title, the period label, the overview **Summary**, **Goal** and **Achievement**, a project's name and one-line summary, each example's task, detail, evidence and times, and list items. Enter or clicking away keeps the change and Esc reverts it. Pasted text loses its formatting. Fields with a word limit show a counter while you type, and invalid times show an error under the field.
+- **Hover a section** for its toolbar: **Comment** on any section; **＋** to add an item below and **✕** to remove one on examples and lists; **Remove project** on a project, with a confirmation. Empty lists show **Add item**, a report without overview cards shows **Add cards**, and a stale overview can be marked up to date.
+- **Comments for Sonnet**: A comment is a note to the model, such as "Lead with the launch" or "Shorten this". Comments appear as numbered pins beside their sections and in the **Comments** list, where you can edit, delete or jump to them. **Apply N comments with Sonnet** sends all open comments in one request through the selected cloud hook's overview model (Sonnet by default on Claude). When every comment sits inside one project, only that project is revised, with up to 60 of its saved redacted prompts as evidence; otherwise the whole report is revised from its cards, with no prompt text. Changed text is highlighted, applied comments move to **Resolved**, and **Undo** restores the previous version (up to 20 steps). The bar shows what is sent, through which subscription, and an estimate of the 5-hour share before you apply; after applying, it shows the tokens the request used. Ask is cloud only: in Local mode, or with no cloud hook connected, the button explains why it is unavailable.
+- **Keep a comment as context**: A comment on a project can be kept as context for that project's future reports (ticked by default when the project has a stable folder identity). It becomes the project's note under `project.profiles` in `~/.claude-report/prefs.json` and is passed as `userContext` to later **Create report**, **Enhance report** and **Run Deep prompting review** runs, for naming and framing only: the model never takes tasks, outcomes, figures or dates from it. Legacy projects keep the note in that revision's `report-metadata.json`.
+- **Undo, Discard, Save, Done**: These lead the edit bar. Nothing is written until you press **Save**. Each save creates a new revision, and the tab moves to it. A draft you have not saved survives hiding or reloading the tab.
+- **Rename with mention replacement**: Renaming a project in place shows **Replace N mentions of “old”** (enabled by default) under the new name. Uncheck it if the folder name is a common word you want to keep as-is. Replacement is case-sensitive and whole-token (matching e.g. `2026-folder.` or `2026-folder's`, while skipping `2026-folder-backup` and file paths), updates the title, period label, overview, advice, project cards, and prompting review text, and never modifies quoted prompt excerpts (`quote`) or model-suggested rewrites (`rewrite`). Stored manual overrides are updated as well so later enhancements do not restore the old name.
+- **Remembered project names**: When renaming a project that has a stable folder identity, **Use this name for future reports** is checked by default. Saving the revision stores the alias under `project.profiles` in `~/.claude-report/prefs.json` so future scans and new reports display that name automatically (with the folder and path shown in the sidebar tooltip; collisions with another project append the folder label). Legacy projects without a stable ID support revision-only renames. To clear a saved alias and revert to the folder name, open **Edit report**, clear **Project name** (leave it empty), keep **Use this name for future reports** checked, and save.
+- **What survives Enhance report and Deep prompting review**: **Enhance report** keeps your per-project manual overrides (`overrides` in `report-metadata.json`), keeps any manually edited overview cards (`overviewOverrides` in `report-metadata.json`, applied whether the overview is preserved or regenerated after enhancing all projects), uses remembered project aliases on future scans and reports, and passes saved project comments (`project.profiles` or `report-metadata.json` `projectNotes`) as `userContext`. **Run Deep prompting review** likewise preserves saved `overviewOverrides` and passes project comments as `userContext` when synthesizing the final overview.
 
 ## Where reports are saved
 
@@ -82,7 +96,7 @@ New reports and revisions are saved under `~/.claude-report/reports/<YYYY-MM>/ru
 | `report.html` | The page you see: one self-contained file with no external requests |
 | `report.json` | The same report as data, with a `schemaVersion`. Meant to be importable by other tools without any model |
 | `reports.json` | The per-project texts alone |
-| `report-metadata.json` | Run details such as cloud hook, model, workload estimate when available, timing, parent revision and original cutoff |
+| `report-metadata.json` | Run details such as cloud hook, model, workload estimate when available, actual per-model token usage and quota comparison (`actualUsage`), timing, parent revision, Ask revision usage, and original cutoff |
 | `report-evidence.json` | The private sample used for enhancement |
 | `report-history.json` | Hidden status and tracked exported copies, when present |
 
@@ -104,6 +118,8 @@ You can edit them to change tone and coverage. They are also valid Claude Code s
   "schemaVersion": 1,
   "month": "2026-11",
   "label": "November 2026",
+  "title": "November Highlights",
+  "periodLabel": "Nov 1–30, 2026",
   "user": "alex.m",
   "overview": { "summary": "", "goal": "", "achievement": "" },
   "days": ["2026-11-01"],
@@ -128,7 +144,7 @@ You can edit them to change tone and coverage. They are also valid Claude Code s
 }
 ```
 
-`report` can be absent for a project with a failed model request. New projects have an opaque `id` and a `baseName` for retaining their identity across edits. Cards written locally carry `source: "local"`. New time entries come from the hours you supply for a task. Savings are shown when you also provide a baseline, and older reports can contain model estimates.
+`title` (up to 120 characters) and `periodLabel` (up to 80 characters) are optional headline overrides omitted when using the computed defaults; `label` stays unchanged because filenames, history entries, and emails rely on it. `report` can be absent for a project with a failed model request. New projects have an opaque `id` and a `baseName` for retaining their identity across edits. Cards written locally carry `source: "local"`. New time entries come from the hours you supply for a task. Savings are shown when you also provide a baseline, and older reports can contain model estimates.
 
 ## Exporting
 

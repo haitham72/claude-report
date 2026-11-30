@@ -40,4 +40,5 @@ Reply with ONLY a JSON object of this shape, no code fences, no commentary:
 - didntWork only if the prompts show corrections or friction; otherwise an empty array.
 - nextMonth items must be grounded in the prompts.
 - Use plain language and specific facts.
+- `userContext` is the person's own description; use it for naming and framing; never take tasks, outcomes, figures or dates from it.
 - promptNote: at most 24 words on how the person wrote their prompts in this project, from the prompts only: for example short asks, context given late, constraints stated, the same step retried, or evidence pasted. Describe the habit, quote nothing, and do not blame the person for what the AI did. Leave it empty when there are fewer than three prompts.

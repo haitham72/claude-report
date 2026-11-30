@@ -49,4 +49,5 @@ Reply with only this JSON object, no code fence, no commentary:
 - Name projects by their given names. Never add figures that are not in the entry.
 - Leave time and savings out of the overview. The report displays any supplied time figures.
 - Plain sentences, active voice, no hype, no filler. No secrets, emails or personal data.
+- `userContext` is the person's own description; use it for naming and framing; never take tasks, outcomes, figures or dates from it.
 - If one project accounts for much of the sustained work, say so in the summary.

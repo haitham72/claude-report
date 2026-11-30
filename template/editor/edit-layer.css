@@ -1,0 +1,571 @@
+/* In-place editing layer styled with template/report.html tokens only. */
+
+/* The edit bar owns the top of the tab, so the report's section menu scrolls with the page while editing. */
+#ce-bar-host ~ #app nav.sections {
+  position: static;
+}
+.ce-wrap {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  padding-top: 12px;
+  background: var(--bg);
+  padding-bottom: 0;
+  pointer-events: none;
+}
+
+.ce-bar {
+  pointer-events: auto;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 10px 14px;
+  box-shadow: 0 4px 18px color-mix(in srgb, var(--fg) 10%, transparent);
+  display: grid;
+  gap: 8px;
+}
+
+.ce-bar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.ce-status {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.ce-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.ce-btn {
+  appearance: none;
+  border: 1px solid var(--line);
+  background: var(--fill);
+  color: var(--fg);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ce-btn:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--fg) 25%, var(--line));
+}
+
+.ce-btn:disabled {
+  opacity: .5;
+  cursor: default;
+}
+
+.ce-btn.ce-pri {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--bg);
+}
+
+.ce-btn.ce-pri:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.ce-btn.ce-sm {
+  padding: 3px 9px;
+  font-size: 12px;
+}
+
+.ce-btn.ce-danger:hover:not(:disabled) {
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 45%, var(--line));
+}
+
+.ce-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  font-size: 12px;
+  color: var(--sec);
+}
+
+.ce-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.ce-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  border: 1px solid var(--line);
+}
+
+.ce-banner.ce-ok {
+  background: color-mix(in srgb, var(--ok) 13%, var(--card));
+  border-color: color-mix(in srgb, var(--ok) 38%, var(--line));
+  color: var(--fg);
+}
+
+.ce-banner.ce-warn {
+  background: color-mix(in srgb, var(--warn) 13%, var(--card));
+  border-color: color-mix(in srgb, var(--warn) 40%, var(--line));
+  color: var(--fg);
+}
+
+.ce-banner-meta {
+  color: var(--sec);
+  font-size: 12px;
+}
+
+.ce-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin: 8px 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--fill);
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line));
+  font-size: 13px;
+}
+
+.ce-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* Editable inline text */
+[data-edit] {
+  cursor: text;
+  border-radius: 6px;
+  transition: background .15s, outline-color .15s;
+}
+
+[data-edit]:hover {
+  background: color-mix(in srgb, var(--fill) 75%, transparent);
+}
+
+/* Names and headlines show they can be renamed. */
+[data-edit="project.name"]:not([contenteditable]),
+[data-edit="title"]:not([contenteditable]) {
+  text-decoration: underline dotted color-mix(in srgb, var(--sec) 55%, transparent);
+  text-underline-offset: 3px;
+}
+
+/* A pencil is always shown, so one click on a name renames it. */
+[data-edit="project.name"]:not([contenteditable])::after,
+[data-edit="title"]:not([contenteditable])::after {
+  content: " ✎";
+  color: var(--sec);
+  font-weight: 400;
+  font-size: .85em;
+}
+
+[data-edit="project.name"]:not([contenteditable]):hover::after,
+[data-edit="title"]:not([contenteditable]):hover::after {
+  color: var(--accent);
+}
+
+[data-edit][contenteditable] {
+  outline: 2px solid var(--accent);
+  background: var(--fill);
+  border-radius: 6px;
+  padding: 1px 4px;
+  margin: -1px -4px;
+  min-width: 24px;
+  white-space: pre-wrap;
+}
+
+[data-edit]:empty::before {
+  content: attr(data-placeholder);
+  color: var(--sec);
+  font-style: italic;
+}
+
+.ce-wordcount {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--sec);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  vertical-align: middle;
+  user-select: none;
+}
+
+.ce-wordcount.ce-over {
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 45%, var(--line));
+}
+
+/* Placeholders for adding items/examples */
+.edit-add {
+  appearance: none;
+  margin-top: 8px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px dashed var(--line);
+  background: var(--fill);
+  color: var(--sec);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.edit-add:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--card);
+}
+
+/* Anchored sections & pins */
+[data-anchor] {
+  position: relative;
+}
+
+.ce-pin {
+  position: absolute;
+  left: -28px;
+  top: 6px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--bg);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 20px;
+  text-align: center;
+  cursor: pointer;
+  z-index: 4;
+  box-shadow: 0 2px 6px color-mix(in srgb, var(--fg) 18%, transparent);
+}
+
+.ce-pin + .ce-pin {
+  top: 30px;
+}
+
+@media (max-width: 960px) {
+  .ce-pin {
+    left: auto;
+    right: 8px;
+    top: 8px;
+  }
+}
+
+/* Hover toolbar */
+.ce-hover-bar {
+  position: fixed;
+  z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 6px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  box-shadow: 0 3px 12px color-mix(in srgb, var(--fg) 14%, transparent);
+}
+
+.ce-hover-bar[hidden] {
+  display: none;
+}
+
+.ce-hover-bar button {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  border-radius: 999px;
+  padding: 3px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ce-hover-bar button:hover {
+  background: var(--fill);
+}
+
+.ce-hover-bar button.ce-danger:hover {
+  color: var(--warn);
+}
+
+/* Rename bubble */
+.ce-rename-bubble {
+  margin: 8px 0 6px;
+  padding: 10px 12px;
+  background: var(--fill);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  font-size: 13px;
+}
+
+.ce-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  font-size: 12.5px;
+  color: var(--fg);
+}
+
+.ce-check input:disabled + span {
+  color: var(--sec);
+}
+
+.ce-muted {
+  color: var(--sec);
+  font-size: 12px;
+}
+
+/* Changed-field highlight & inline validation errors */
+.ce-changed {
+  background: color-mix(in srgb, var(--ok) 14%, transparent);
+  border-radius: 6px;
+  padding: 1px 4px;
+  margin: -1px -4px;
+  transition: background 1.2s ease;
+}
+
+.ce-changed.ce-faded {
+  background: color-mix(in srgb, var(--ok) 5%, transparent);
+}
+
+.ce-changed:hover {
+  background: color-mix(in srgb, var(--ok) 18%, transparent);
+}
+
+.ce-field-err {
+  outline: 2px solid var(--warn);
+  border-radius: 6px;
+}
+
+.ce-err {
+  display: block;
+  margin-top: 3px;
+  color: var(--warn);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* Comment popover & Comments drawer */
+.ce-popover {
+  position: fixed;
+  z-index: 30;
+  width: min(360px, calc(100vw - 24px));
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 12px 14px;
+  box-shadow: 0 10px 28px color-mix(in srgb, var(--fg) 18%, transparent);
+  display: grid;
+  gap: 8px;
+}
+
+.ce-popover[hidden] {
+  display: none;
+}
+
+.ce-popover-head {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--sec);
+}
+
+.ce-popover textarea {
+  width: 100%;
+  min-height: 70px;
+  resize: vertical;
+  padding: 8px 10px;
+  font: inherit;
+  color: var(--fg);
+  background: var(--fill);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.ce-popover textarea:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.ce-popover-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.ce-drawer {
+  position: fixed;
+  top: 58px;
+  right: 16px;
+  z-index: 25;
+  width: min(340px, calc(100vw - 32px));
+  max-height: calc(100vh - 76px);
+  overflow-y: auto;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 14px;
+  box-shadow: 0 10px 28px color-mix(in srgb, var(--fg) 16%, transparent);
+  display: grid;
+  gap: 10px;
+}
+
+.ce-drawer[hidden] {
+  display: none;
+}
+
+.ce-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ce-drawer-head h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.ce-comment-list {
+  display: grid;
+  gap: 8px;
+}
+
+.ce-comment-item {
+  padding: 10px 12px;
+  background: var(--fill);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.ce-comment-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sec);
+}
+
+.ce-pin-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--bg);
+  font-size: 11px;
+  font-weight: 700;
+  flex: none;
+}
+
+.ce-comment-body {
+  margin: 0;
+  color: var(--fg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ce-comment-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ce-resolved summary {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--sec);
+  cursor: pointer;
+}
+
+.ce-resolved .ce-comment-item {
+  opacity: .85;
+  margin-top: 6px;
+}
+
+@media (max-width: 900px) {
+  .ce-drawer {
+    top: auto;
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+    width: auto;
+    max-height: 55vh;
+  }
+}
+
+@media print {
+  .ce-wrap,
+  .ce-hover-bar,
+  .ce-popover,
+  .ce-drawer,
+  .ce-pin,
+  .ce-rename-bubble,
+  .edit-add {
+    display: none !important;
+  }
+}
+
+/* Separates Undo · Discard · Save · Done from the model actions. */
+.ce-sep {
+  width: 1px;
+  align-self: stretch;
+  margin: 2px 4px;
+  background: var(--line);
+}
+
+.ce-btn.ce-ask:not(:disabled) {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.ce-hint {
+  align-self: center;
+  color: var(--sec);
+  font-size: 12px;
+}

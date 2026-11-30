@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const { hours } = require('./render');
 const { dayKey } = require('./scan');
-const { reportsByProject } = require('./report-revision');
+const { projectKey, reportsByProject } = require('./report-revision');
 const { parseAdvice, ADVICE_REQUEST } = require('./advice');
 
 const SKILL = path.join(__dirname, '..', 'skills', 'monthly-ai-report', 'SKILL.md');
@@ -46,8 +46,10 @@ function buildEntry({ user, month, projects, reports, includeExampleDetail = fal
     .filter((p) => reports[p.id || p.name])
     .map((p) => {
       const r = reports[p.id || p.name];
+      const note = typeof p.note === 'string' ? p.note.trim() : '';
       return {
         name: p.name,
+        ...(note ? { userContext: note } : {}),
         tokens: p.totalTokens,
         ...coverage(p),
         summary: r.summary,
@@ -79,8 +81,13 @@ function buildEntry({ user, month, projects, reports, includeExampleDetail = fal
   };
 }
 
-function buildDeepEntry(data) {
-  const projects = data.projects.map((project) => ({ ...project, totalTokens: project.tokens || 0, promptCount: project.prompts }));
+function buildDeepEntry(data, { notes } = {}) {
+  const projects = data.projects.map((project) => ({
+    ...project,
+    totalTokens: project.tokens || 0,
+    promptCount: project.prompts,
+    ...(notes ? { note: notes[projectKey(project)] } : {})
+  }));
   const entry = buildEntry({ user: data.user, month: data.month, projects, reports: reportsByProject(data.projects), includeExampleDetail: true });
   if (data.dateRange) entry.period = data.dateRange;
   // Prompt IDs mean nothing outside one project's review, so the synthesis sees the observations without them.

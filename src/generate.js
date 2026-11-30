@@ -53,8 +53,10 @@ function sliceProject(project, { maxPrompts = 60, maxChars = Infinity } = {}) {
     .slice().sort((a, b) => b.at.localeCompare(a.at)).slice(0, 30).filter((t) => (seen += t.text.length + 16) <= maxChars * 0.15)
     .map((t) => `${t.at.slice(0, 10)} ${t.text}`);
   const titleChars = titles.reduce((n, t) => n + t.length + 4, 0);
+  const note = typeof project.note === 'string' ? project.note.trim() : '';
   return {
     project: project.name,
+    ...(note ? { userContext: note } : {}),
     git: summarizeGit(project.git),
     totalTokens: project.totalTokens,
     sessions: project.sessions,
@@ -151,10 +153,8 @@ function exampleTime(example, estimateTime) {
   return { withoutAI: '', withAI: '' };
 }
 
-function normalise(obj, projectName, { allowEmpty = false, estimateTime = false } = {}) {
-  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
-  const summary = clip(obj.summary, LIMITS.summaryWords);
-  const examples = (Array.isArray(obj.examples) ? obj.examples : [])
+function usableExamples(value, { estimateTime = false } = {}) {
+  return (Array.isArray(value) ? value : [])
     .filter((e) => e && typeof e === 'object' && typeof e.task === 'string' && e.task.trim())
     .slice(0, LIMITS.examples)
     .map((e) => {
@@ -163,6 +163,12 @@ function normalise(obj, projectName, { allowEmpty = false, estimateTime = false 
       return { task: clip(e.task, LIMITS.taskWords), ...(status ? { status } : {}), ...exampleTime(e, estimateTime),
         ...(detail ? { detail } : {}), basis: clip(e.basis, LIMITS.basisWords) };
     });
+}
+
+function normalise(obj, projectName, { allowEmpty = false, estimateTime = false } = {}) {
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
+  const summary = clip(obj.summary, LIMITS.summaryWords);
+  const examples = usableExamples(obj.examples, { estimateTime });
   if (!summary || (!allowEmpty && !examples.length)) return null;
   const promptNote = clip(obj.promptNote, LIMITS.promptNoteWords);
   return {
@@ -292,5 +298,6 @@ async function generateReports({
   return { reports: results, failed, failures, usedFinalizer };
 }
 
-module.exports = { LIMITS, sliceProject, buildProjectPrompt, buildFinalPrompt, parseReport, parseReportList, generateReports, expandedProjectWords, detailTarget,
+module.exports = { LIMITS, SHAPE, STATUSES, limitsText, sliceProject, buildProjectPrompt, buildFinalPrompt, normalise, usableExamples, extractJson,
+  parseReport, parseReportList, generateReports, expandedProjectWords, detailTarget,
   parseJsonObject: (text) => extractJson(text, '{') };

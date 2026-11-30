@@ -4,11 +4,14 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const {
+  approxTokens,
   estimateQuickWorkload,
   estimateDeepWorkload,
+  estimateReviseWorkload,
   estimateSubscriptionImpact,
   activeQuotaWindows
 } = require('../src/quota-estimate');
+const { modelWeight, effortMultiplier, weightedUnits } = require('../src/quota-calibration');
 
 const assertNoCurrency = (res) => {
   const text = `${res.summaryLine} ${res.detailLines.join(' ')}`;
@@ -261,4 +264,44 @@ test('a stale observation is displayed without an after-run projection', () => {
   assert.equal(res.current5h, 20);
   assert.equal(res.projected5h, null);
   assert.match(res.summaryLine, /last seen 20% used/);
+});
+
+test('estimateReviseWorkload returns 1 request and scales PEU via modelWeight and weightedUnits', () => {
+  const promptChars = 3600;
+  const sonnetHigh = estimateReviseWorkload({ promptChars, provider: 'claude', model: 'sonnet', effort: 'high' });
+  assert.equal(sonnetHigh.requests, 1);
+  assert.equal(sonnetHigh.tokensIn, approxTokens(promptChars));
+  assert.equal(sonnetHigh.tokensOutLow, 350);
+  assert.equal(sonnetHigh.tokensOutHigh, 950);
+  assert.equal(
+    sonnetHigh.peuLow,
+    Math.round(weightedUnits({
+      input: sonnetHigh.tokensIn,
+      output: 350,
+      modelWeight: modelWeight('claude', 'sonnet'),
+      effortMultiplier: effortMultiplier('high')
+    }))
+  );
+  assert.equal(
+    sonnetHigh.peuHigh,
+    Math.round(weightedUnits({
+      input: sonnetHigh.tokensIn,
+      output: 950,
+      modelWeight: modelWeight('claude', 'sonnet'),
+      effortMultiplier: effortMultiplier('high')
+    }))
+  );
+
+  const defaultWorkload = estimateReviseWorkload({ promptChars });
+  assert.deepEqual(defaultWorkload, sonnetHigh);
+
+  const haikuLow = estimateReviseWorkload({ promptChars, provider: 'claude', model: 'haiku', effort: 'low' });
+  const opusHigh = estimateReviseWorkload({ promptChars, provider: 'claude', model: 'opus', effort: 'high' });
+  assert.ok(haikuLow.peuLow < sonnetHigh.peuLow);
+  assert.ok(opusHigh.peuLow > sonnetHigh.peuLow * 3);
+  assert.equal(opusHigh.tokensIn, sonnetHigh.tokensIn);
+
+  const zeroPrompt = estimateReviseWorkload({ promptChars: 0 });
+  assert.equal(zeroPrompt.requests, 1);
+  assert.equal(zeroPrompt.tokensIn, 1);
 });

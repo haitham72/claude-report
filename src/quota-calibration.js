@@ -333,5 +333,7 @@ module.exports = {
   calibrateClaude,
   readMuseQuota,
   quotaResetSeconds,
-  resolveCalibration
+  resolveCalibration,
+  risingSpans,
+  readClaudeTurnEvents
 };

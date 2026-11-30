@@ -6,12 +6,18 @@ const vm = require('vm');
 const { buildPanelHtml, buildMetricsData } = require('../src/panel');
 
 // Runs the sidebar script against a stub DOM and a fake host.
-function boot(saved = null) {
+// Most tests read the Report tab's Model section, which is folded by default; open it unless a test sets it.
+function boot(saved = null, { modelFolded = false } = {}) {
+  if (!modelFolded && !(saved && saved.closed && 'r-model' in saved.closed)) {
+    saved = { ...(saved || {}), closed: { ...((saved && saved.closed) || {}), 'r-model': false } };
+  }
   const html = buildPanelHtml();
   const code = html.split('<script>')[1].split('</script>')[0];
   const sent = [];
   const listeners = {};
   let writes = 0, markup = '';
+  const elements = {};
+  const el = (id) => (elements[id] ||= { id, value: '', textContent: '', disabled: false, min: '' });
   const app = {
     get writes() { return writes; },
     get innerHTML() { return markup; },
@@ -20,11 +26,20 @@ function boot(saved = null) {
   };
   const page = { };
   const window = { addEventListener: (t, f) => { listeners[`win:${t}`] = f; } };
-  const document = { getElementById: (id) => (id === 'app' ? app : page) };
+  const document = {
+    activeElement: null,
+    getElementById: (id) => (id === 'app' ? app : id === 'page' ? page : el(id))
+  };
   vm.runInNewContext(code, { window, document, acquireVsCodeApi: () => ({ postMessage: (m) => sent.push(JSON.parse(JSON.stringify(m))), getState: () => saved, setState(state) { saved = state; } }), setTimeout() {}, console });
   const msg = (m) => listeners['win:message']({ data: m });
   const click = (dataset) => listeners['app:click']({ target: { closest: () => ({ dataset }) } });
-  return { app, sent, msg, click, html, get saved() { return saved; } };
+  const input = (id, value) => {
+    const target = el(id);
+    target.value = value;
+    listeners['app:input']({ target });
+  };
+  const focusout = (relatedTarget = null) => listeners['app:focusout']({ relatedTarget });
+  return { app, sent, msg, click, input, focusout, document, elements, html, get saved() { return saved; } };
 }
 
 test('Metrics source switches the body and keeps the current DOM on identical updates', () => {
@@ -216,8 +231,8 @@ test('Report tab shows what happens after creating and posts option changes', ()
   s.click({ opt: 'estimateTime' });
   assert.deepStrictEqual(s.sent.at(-1), { cmd: 'opt', key: 'estimateTime', value: true });
   assert.match(s.app.innerHTML, /aria-label="AI time estimates" aria-checked="true"/);
-  s.click({ act: 'reportRange', modeValue: 'custom' });
-  assert.deepStrictEqual(s.sent.at(-1), { cmd: 'reportRange', mode: 'custom' });
+  s.click({ act: 'reportRange', modeValue: 'month' });
+  assert.deepStrictEqual(s.sent.at(-1), { cmd: 'reportRange', mode: 'month' });
   s.click({ opt: 'save' });
   assert.deepStrictEqual(s.sent[s.sent.length - 1], { cmd: 'opt', key: 'save', value: false });
   s.click({ fmt: 'pdf' });
@@ -240,7 +255,15 @@ test('saved reports have separate open and manage buttons for the selected run',
   s.msg({ type: 'state', d: { ...state, reports } });
   s.click({ tab: 'report' });
   assert.match(s.app.innerHTML, /<button[^>]+data-act="open"[^>]+data-run="2026-11-22 08-03-04.100"/);
-  assert.match(s.app.innerHTML, /<button[^>]+data-act="manage"[^>]+aria-label="Manage November 2026, 2026-11-22 08:03:04"/);
+  assert.match(s.app.innerHTML, /<button[^>]+data-act="editReport"[^>]+aria-label="Edit November 2026, 2026-11-22 08:03:04">Edit</);
+  assert.match(s.app.innerHTML, /<button[^>]+data-act="export"[^>]+aria-label="Export November 2026, 2026-11-22 08:03:04">Export</);
+  assert.match(s.app.innerHTML, /<button[^>]+data-act="removeReport"[^>]+aria-label="Remove November 2026, 2026-11-22 08:03:04">Remove</);
+  assert.match(s.app.innerHTML, /<button[^>]+data-act="manage"[^>]+aria-label="More actions for November 2026, 2026-11-22 08:03:04">More</);
+  assert.doesNotMatch(s.app.innerHTML, />⋯</);
+  for (const act of ['editReport', 'export', 'removeReport']) {
+    s.click({ act, month, run });
+    assert.deepStrictEqual(s.sent.at(-1), { cmd: act, month, run });
+  }
   assert.match(s.app.innerHTML, /1 project · revision · 1m 5s/);
   s.click({ act: 'open', month, run });
   assert.deepStrictEqual(s.sent.at(-1), { cmd: 'open', month, run });
@@ -726,4 +749,220 @@ test('Report waits for a verified cloud hook before estimating or enabling Creat
   assert.match(s.app.innerHTML, /No signed-in cloud hook found/);
   assert.match(s.app.innerHTML, /Connect a cloud hook/);
   assert.equal(s.sent.length, 1);
+});
+
+const localDayKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+test('Date range Custom opens inline inputs without posting, presets fill fields, and Apply posts the range', () => {
+  const s = boot({ tab: 'report' });
+  const today = new Date();
+  const todayKey = localDayKey(today);
+  const monthStart = todayKey.slice(0, 7) + '-01';
+  s.msg({ type: 'state', d: { ...state, monthLabel: 'November 2026', export: { format: 'html', folderLabel: 'Downloads' } } });
+  assert.match(s.app.innerHTML, /<div class="l">Date range<\/div><div class="d">November 2026<\/div>/);
+  assert.doesNotMatch(s.app.innerHTML, /id="range-from"/);
+
+  const sentBefore = s.sent.length;
+  s.click({ act: 'reportRange', modeValue: 'custom' });
+  assert.equal(s.sent.length, sentBefore, 'Custom opens without posting');
+  assert.match(s.app.innerHTML, new RegExp(`id="range-from"[^>]*value="${monthStart}"[^>]*max="${todayKey}"`));
+  assert.match(s.app.innerHTML, new RegExp(`id="range-to"[^>]*value="${todayKey}"[^>]*min="${monthStart}"[^>]*max="${todayKey}"`));
+
+  s.click({ rangePreset: '7d' });
+  assert.equal(s.sent.length, sentBefore, 'preset does not post');
+  const start7d = localDayKey(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 6));
+  assert.match(s.app.innerHTML, new RegExp(`id="range-from"[^>]*value="${start7d}"`));
+  assert.match(s.app.innerHTML, new RegExp(`id="range-to"[^>]*value="${todayKey}"`));
+
+  s.click({ rangePreset: 'lastMonth' });
+  assert.equal(s.sent.length, sentBefore);
+  const lmFrom = localDayKey(new Date(today.getFullYear(), today.getMonth() - 1, 1));
+  const lmTo = localDayKey(new Date(today.getFullYear(), today.getMonth(), 0));
+  assert.match(s.app.innerHTML, new RegExp(`id="range-from"[^>]*value="${lmFrom}"`));
+  assert.match(s.app.innerHTML, new RegExp(`id="range-to"[^>]*value="${lmTo}"`));
+
+  s.click({ act: 'rangeApply' });
+  assert.deepStrictEqual(s.sent.at(-1), { cmd: 'reportRange', mode: 'custom', from: lmFrom, to: lmTo });
+  assert.match(s.app.innerHTML, /id="report-range-apply"[^>]*disabled/);
+
+  s.msg({ type: 'state', d: { ...state, monthLabel: `${lmFrom} to ${lmTo}`, export: { dateRange: { from: lmFrom, to: lmTo } } } });
+  assert.doesNotMatch(s.app.innerHTML, /id="range-from"/, 'panel closes once matching dateRange arrives');
+});
+
+test('Date range validation rejects reversed dates without posting and patches DOM on input without re-render', () => {
+  const s = boot({ tab: 'report' });
+  const today = new Date();
+  const earlier = localDayKey(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 5));
+  const later = localDayKey(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1));
+  s.msg({ type: 'state', d: { ...state, export: { dateRange: { from: earlier, to: later } } } });
+  s.click({ act: 'reportRange', modeValue: 'custom' });
+
+  const writesBefore = s.app.writes;
+  const sentBefore = s.sent.length;
+  s.document.activeElement = { id: 'range-from' };
+  s.input('range-from', later);
+  s.input('range-to', earlier);
+  assert.equal(s.app.writes, writesBefore, 'input listener patches DOM without re-rendering');
+  assert.equal(s.elements['range-error'].textContent, 'The end date must be on or after the start date.');
+  assert.equal(s.elements['report-range-apply'].disabled, true);
+  assert.equal(s.elements['range-to'].min, later);
+
+  // A state poll while typing is deferred until focusout.
+  s.msg({ type: 'state', d: { ...state, version: 'v0.1.3', export: { dateRange: { from: earlier, to: later } } } });
+  assert.equal(s.app.writes, writesBefore, 'render is deferred while a date input is focused');
+  s.document.activeElement = null;
+  s.focusout();
+  assert.equal(s.app.writes, writesBefore + 1, 'focusout runs the deferred render');
+
+  s.click({ act: 'rangeApply' });
+  assert.equal(s.sent.length, sentBefore, 'reversed range posts nothing');
+  assert.match(s.app.innerHTML, /id="range-error"[^>]*>The end date must be on or after the start date\.</);
+});
+
+test('Date range rangeError re-enables Apply and displays the message; This month closes the panel', () => {
+  const s = boot({ tab: 'report' });
+  const todayKey = localDayKey(new Date());
+  const from = todayKey.slice(0, 7) + '-01';
+  s.msg({ type: 'state', d: { ...state } });
+  s.click({ act: 'reportRange', modeValue: 'custom' });
+  s.click({ act: 'rangeApply' });
+  assert.deepStrictEqual(s.sent.at(-1), { cmd: 'reportRange', mode: 'custom', from, to: todayKey });
+  assert.match(s.app.innerHTML, /id="report-range-apply"[^>]*disabled/);
+
+  s.msg({ type: 'rangeError', text: 'Choose today or an earlier date.' });
+  assert.match(s.app.innerHTML, /id="range-error"[^>]*>Choose today or an earlier date\.</);
+  assert.doesNotMatch(s.app.innerHTML, /id="report-range-apply"[^>]*disabled/, 'rangeError re-enables Apply');
+
+  s.click({ act: 'reportRange', modeValue: 'month' });
+  assert.deepStrictEqual(s.sent.at(-1), { cmd: 'reportRange', mode: 'month' });
+  assert.doesNotMatch(s.app.innerHTML, /id="range-from"/, 'This month closes the inline panel');
+});
+
+test('Progress done renders usage line, toggles Details, preserves state across 15s refresh, and resets on runStart', () => {
+  const s = boot({ tab: 'report' });
+  s.msg({ type: 'state', d: state });
+  s.msg({ type: 'runStart' });
+  s.msg({
+    type: 'stage',
+    stage: 'done',
+    text: 'Report ready',
+    month: '2026-11',
+    run: '2026-11-22 08-00-00.000',
+    usage: {
+      line: '182k tokens · Haiku ×2 · 5-hour 31% → 36% (+5%; tokens suggest 3–6%)',
+      detail: ['Haiku (medium): 2 requests · in 10k, out 2k, cache read 170k, cache write 0 · 21000 units'],
+      caveat: 'Plan % counts all use of your account.'
+    }
+  });
+  assert.match(s.app.innerHTML, /class="usage-summary"/);
+  assert.match(s.app.innerHTML, /182k tokens · Haiku ×2 · 5-hour 31% → 36%/);
+  assert.match(s.app.innerHTML, /id="usage-details-toggle"[^>]*aria-expanded="false">Details<\/button>/);
+  assert.doesNotMatch(s.app.innerHTML, /class="usage-detail"/);
+
+  s.click({ act: 'toggleUsageDetails' });
+  assert.match(s.app.innerHTML, /id="usage-details-toggle"[^>]*aria-expanded="true">Hide details<\/button>/);
+  assert.match(s.app.innerHTML, /class="usage-detail"[\s\S]*Haiku \(medium\): 2 requests[\s\S]*Plan % counts all use of your account\./);
+
+  // 15s state poll re-render preserves usageDetailsOpen.
+  s.msg({ type: 'state', d: { ...state, version: 'v0.1.3' } });
+  assert.match(s.app.innerHTML, /id="usage-details-toggle"[^>]*aria-expanded="true">Hide details<\/button>/);
+  assert.match(s.app.innerHTML, /class="usage-detail"/);
+
+  // Next runStart resets usageDetailsOpen.
+  s.msg({ type: 'runStart' });
+  assert.doesNotMatch(s.app.innerHTML, /class="usage-summary"/);
+  s.msg({ type: 'stage', stage: 'cancelled', text: 'Run cancelled', usage: { line: '12k tokens · cancelled', detail: [], caveat: 'Caveat text' } });
+  assert.match(s.app.innerHTML, /12k tokens · cancelled/);
+  assert.match(s.app.innerHTML, /id="usage-details-toggle"[^>]*aria-expanded="false">Details<\/button>/);
+});
+
+test('Saved-report row appends usageLine to its title tooltip', () => {
+  const s = boot({ tab: 'report' });
+  const reports = [
+    { month: '2026-11', run: '2026-11-22 08-03-04.100', label: 'November 2026', projects: 1, usageLine: '90k tokens · Sonnet ×1 · <script>' },
+    { month: '2026-10', label: 'October 2026', projects: 2 }
+  ];
+  s.msg({ type: 'state', d: { ...state, reports } });
+  assert.match(s.app.innerHTML, /title="1 project · 2026-11-22 08:03:04 · 90k tokens · Sonnet ×1 · &lt;script&gt;"/);
+  assert.match(s.app.innerHTML, /title="2 projects"/);
+});
+
+test('Sessions tab renders chips for measured, estimated, and tokens-only usage and omits rows without data', () => {
+  const s = boot();
+  const sessList = [
+    { id: 's-measured', title: 'Alpha work', cwd: 'G:/x/alpha', project: 'Alpha', active: true, status: 'busy', age: 'now', group: 'Active' },
+    { id: 's-est', title: 'Beta work', cwd: 'G:/x/beta', project: 'Beta', active: false, status: '', age: '2h', group: 'Today' },
+    { id: 's-tok', title: 'Gamma work', cwd: 'G:/x/gamma', project: '2026-folder', active: false, status: '', age: '3d', group: 'Earlier' },
+    { id: 's-none', title: 'Plain session', cwd: 'G:/x/plain', project: 'Plain', active: false, status: '', age: '4d', group: 'Earlier' }
+  ];
+  const sessionUsage = {
+    's-measured': {
+      tokens: 1200000,
+      confidence: 'measured',
+      models: [{ model: 'claude-opus-4-6', input: 50000, output: 10000, cacheRead: 1100000, cacheCreate: 40000, turns: 5, units: 90000 }],
+      fiveHour: { attributed: 6.5, estimated: [5, 8] },
+      sevenDay: { attributed: 1.2, estimated: [1, 2] }
+    },
+    's-est': {
+      tokens: 45000,
+      confidence: 'estimated',
+      models: [{ model: 'claude-sonnet-4-6', input: 5000, output: 2000, cacheRead: 38000, cacheCreate: 0, turns: 2, units: 18800 }],
+      fiveHour: { attributed: null, estimated: [7, 7] }
+    },
+    's-tok': {
+      tokens: 12000,
+      confidence: 'tokens-only',
+      models: [{ model: 'claude-sonnet-4-6', input: 10000, output: 2000, cacheRead: 0, cacheCreate: 0, turns: 1, units: 20000 }],
+      fiveHour: { attributed: null, estimated: null }
+    }
+  };
+  s.msg({ type: 'state', d: { ...state, sessions: sessList, sessionUsage } });
+  const html = s.app.innerHTML;
+  assert.match(html, /class="sess-chip"[^>]*title="Opus: in 50k, out 10k, cache read 1\.1M, cache write 40k[\s\S]*?5-hour measured: 6\.5%[\s\S]*?5-hour estimated: ≈5–8%[\s\S]*?">1\.2M · Opus · 6\.5% 5h<\/span>/);
+  assert.match(html, /class="sess-chip"[^>]*>45k · Sonnet · ≈7% 5h<\/span>/);
+  assert.match(html, /class="sess-chip"[^>]*>12k · Sonnet<\/span>/);
+  const plainRow = html.slice(html.indexOf('data-sid="s-none"'), html.indexOf('Plain session') + 80);
+  assert.doesNotMatch(plainRow, /sess-chip/);
+  assert.match(html, /data-sid="s-measured"[^>]*title="Alpha work"/, 'row title remains session title for terminal naming');
+});
+
+test('Metrics tab renders Plan usage when state.planUsage is provided', () => {
+  const s = boot({ tab: 'metrics' });
+  const planUsage = {
+    providers: [{
+      provider: 'claude',
+      label: 'Claude',
+      current: {
+        start: 1796029200,
+        resetsAt: 1796047200,
+        startPct: 12,
+        endPct: 47,
+        deltaPct: 35,
+        projects: [{ name: 'Alpha', chats: 2, attributed: 20, estimated: [18, 22] }],
+        reportRuns: 5,
+        notSeen: 10
+      },
+      earlier: [],
+      week: { startPct: 20, endPct: 35, deltaPct: 15, resetsAt: 1796306400 }
+    }]
+  };
+  s.msg({ type: 'state', d: { ...state, metrics: undefined, planHistory: [], planSources: ['claude'], planUsage } });
+  assert.match(s.app.innerHTML, /5-hour limit · what used it/);
+  assert.match(s.app.innerHTML, /Current session · resets /);
+  assert.match(s.app.innerHTML, /12% → 47%/);
+  assert.match(s.app.innerHTML, /Alpha 20% \(2 chats\)/);
+  assert.match(s.app.innerHTML, /Report runs 5%/);
+  assert.match(s.app.innerHTML, /Not seen on this computer 10%/);
+  assert.match(s.app.innerHTML, /This week · 20% → 35%/);
+});
+
+test('the Report tab folds Model by default and opens it on click, remembering the choice', () => {
+  const s = boot(null, { modelFolded: true });
+  s.msg({ type: 'state', d: { reports: [], export: {}, cloud: { providers: [] }, localPrefs: {} } });
+  s.click({ tab: 'report' });
+  assert.match(s.app.innerHTML, /data-fold="r-model"/);
+  assert.doesNotMatch(s.app.innerHTML, /aria-label="Run on"/);
+  s.click({ fold: 'r-model' });
+  assert.match(s.app.innerHTML, /aria-label="Run on"/);
+  assert.equal(s.saved.closed['r-model'], false);
 });

@@ -29,7 +29,10 @@ const { startEngine } = require('./src/local-models');
 const { pickModel, fitAdvice, fittingModels } = require('./src/local-fit');
 const { reportDir: storedReportDir, saveRun, loadRun, listReports, recordReportExport } = require('./src/report-store');
 const { createReportManager } = require('./src/report-management');
-const { editProject } = require('./src/report-editor');
+const { applyDraft, applyOverviewOverrides, toDraft } = require('./src/report-editor');
+const { readProjectProfiles, updateProjectProfile, aliasProjects, cleanProjectNote } = require('./src/project-profiles');
+const { createReportEditors } = require('./src/report-edit-panel');
+const { buildRevisePrompt, resolveCommentScope, parseRevision } = require('./src/report-revise');
 const { projectKey, labelProjects, captureEvidence, reviseProjects, reportsByProject, matchLegacyProject } = require('./src/report-revision');
 const { reportRuntime, formatDuration } = require('./src/report-runtime');
 const { applyTimeEvidence } = require('./src/time-evidence');
@@ -39,17 +42,20 @@ const { requestBudget, mapLimit, plannedRequests, DEEP_CONCURRENCY } = require('
 const { readPrefs, writePref } = require('./src/prefs');
 const { exportReport, buildMessage, defaultBody } = require('./src/export');
 const { mailtoUrl } = require('./src/mail');
-const { lastDaysRange, dayList, dayKey, projectNameOf, scrubDeep } = require('./src/scan');
-const { localDay, readDateRange, dateRangeLabel, reportBounds } = require('./src/report-window');
+const { lastDaysRange, dayList, projectNameOf, scrubDeep } = require('./src/scan');
+const { readDateRange, checkDateRange, dateRangeLabel, reportBounds } = require('./src/report-window');
 const { PROVIDER_IDS, PROVIDERS, defaultCloudModels, providerEnvironment, runCloudProvider } = require('./src/cloud-providers');
-const { activeQuotaWindows, freshQuotaReading, estimateQuickWorkload, estimateDeepWorkload, estimateSubscriptionImpact } = require('./src/quota-estimate');
+const { activeQuotaWindows, freshQuotaReading, estimateQuickWorkload, estimateDeepWorkload, estimateReviseWorkload, estimateSubscriptionImpact } = require('./src/quota-estimate');
+const { USAGE_CAVEAT, createUsageTally, compareRun, formatUsageLine, formatUsageDetail } = require('./src/usage-ledger');
+const { calibrateCodex, readClaudeTurnEvents } = require('./src/quota-calibration');
 const pkg = require('./package.json');
 
 const HOME_DIR = process.env.CLAUDE_REPORT_HOME || path.join(os.homedir(), '.claude-report');
 // One runtime folder per version: editors running different builds never overwrite each other's hook.
 const RUNTIME_HOOK = path.join(HOME_DIR, 'runtime', pkg.version, 'bin', 'hook.js');
 // Claude Code honours CLAUDE_CONFIG_DIR; so do we, which also keeps tests away from the real settings.json.
-const CLAUDE_SETTINGS = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'settings.json');
+const CLAUDE_DIR = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
+const CLAUDE_SETTINGS = path.join(CLAUDE_DIR, 'settings.json');
 const STATUS_REFRESH_MS = 15000;
 const SCAN_MAX_AGE_MS = 120000;
 const WINDOW_DAYS = 30;
@@ -111,15 +117,17 @@ async function getScan(key, maxAgeMs = SCAN_MAX_AGE_MS, input = key === 'days' ?
 // --- saved reports -----------------------------------------------------------
 
 const reportDir = (month, run = '') => storedReportDir(HOME_DIR, month, run);
+const reportProjectsFrom = (ps) => aliasProjects(labelProjects(ps), readProjectProfiles(HOME_DIR));
 
-function openReport(month, run = '') {
+// A saved report opens in its own tab, which switches between reading and editing in place.
+function openReport(month, run = '', { edit = false } = {}) {
   try {
-    const dir = reportDir(month, run);
-    const data = JSON.parse(fs.readFileSync(path.join(dir, 'report.json'), 'utf8'));
-    const html = renderHtml(data);
-    const panel = vscode.window.createWebviewPanel('claudeReportReport', `AI report ${month}`, vscode.ViewColumn.Active, { enableScripts: true });
-    panel.webview.html = wrapForWebview(html);
-  } catch {
+    if (activeEditors) return activeEditors.open(month, run, { edit });
+    const data = JSON.parse(fs.readFileSync(path.join(reportDir(month, run), 'report.json'), 'utf8'));
+    const panel = vscode.window.createWebviewPanel('claudeReportReport', data.title || 'AI report ' + month, vscode.ViewColumn.Active, { enableScripts: true });
+    panel.webview.html = wrapForWebview(renderHtml(data));
+  } catch (error) {
+    log('open report: ' + (error && error.message));
     vscode.window.showErrorMessage('Claude Report: that report could not be opened.');
   }
 }
@@ -408,6 +416,103 @@ function quotaMetadata(impact) {
   return { estimatedQuota: { pct5h, pct7d, tokens, requests, requestsMax, confidence, windows } };
 }
 
+function snapshotQuotaWindows(provider, cloudState) {
+  if (!provider) return { fiveHour: null, sevenDay: null };
+  const windows = activeQuotaWindows(cloudLiveQuota(provider, cloudState));
+  return {
+    fiveHour: windows.find((w) => w.id === 'fiveHour') || null,
+    sevenDay: windows.find((w) => w.id === 'sevenDay') || null
+  };
+}
+
+async function refreshAfterQuota(provider, cloudState) {
+  if (!provider) return null;
+  let timer;
+  const timeout = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(null), 5000);
+    if (timer.unref) timer.unref();
+  });
+  const work = (async () => {
+    if (provider === 'claude') {
+      await refreshPlanUsageAsync();
+      return snapshotQuotaWindows('claude', cloudState);
+    }
+    if (provider === 'codex') {
+      const cal = calibrateCodex();
+      return snapshotQuotaWindows('codex', {
+        ...cloudState,
+        liveQuotas: { ...cloudState?.liveQuotas, codex: cal?.live || null }
+      });
+    }
+    return snapshotQuotaWindows(provider, cloudState);
+  })();
+  try {
+    return await Promise.race([work, timeout]);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function buildActualUsage({ runtime, provider, local, cloudState, before, startedAt, cancelled = false }) {
+  const endedAt = Date.now();
+  const summary = runtime.usage();
+  if (local) {
+    const actualUsage = {
+      provider: provider || 'local',
+      local: true,
+      startedAt,
+      endedAt,
+      ...(cancelled ? { cancelled: true } : {}),
+      summary
+    };
+    return {
+      actualUsage,
+      usage: {
+        line: formatUsageLine(summary, null, { local: true, cancelled }),
+        detail: formatUsageDetail(summary, null, { local: true }),
+        caveat: USAGE_CAVEAT
+      }
+    };
+  }
+  const after = await refreshAfterQuota(provider, cloudState);
+  let otherUnits = 0;
+  if (provider === 'claude' && startedAt) {
+    try {
+      otherUnits = readClaudeTurnEvents(path.join(CLAUDE_DIR, 'projects'), startedAt)
+        .filter((e) => e.t <= endedAt)
+        .reduce((sum, e) => sum + e.peu, 0);
+    } catch { otherUnits = 0; }
+  }
+  const quota = compareRun({
+    summary,
+    before,
+    after,
+    calibration: cloudState?.calibrations?.[provider],
+    otherUnits,
+    startedAt,
+    endedAt
+  });
+  const actualUsage = {
+    provider,
+    local: false,
+    startedAt,
+    endedAt,
+    ...(cancelled ? { cancelled: true } : {}),
+    summary,
+    quota
+  };
+  return {
+    actualUsage,
+    usage: {
+      line: formatUsageLine(summary, quota, { local: false, cancelled }),
+      detail: formatUsageDetail(summary, quota, { local: false }),
+      caveat: USAGE_CAVEAT
+    }
+  };
+}
+
 async function inspectLocal(cfg, details, signal, fit = false) {
   const result = await runWorker('local-model-worker.js', { ...cfg, details, fit }, signal);
   if (result.error) throw new Error(result.error);
@@ -565,26 +670,6 @@ async function setExportOption(key, value) {
   await vscode.workspace.getConfiguration('claudeReport').update(`export.${key}`, value, vscode.ConfigurationTarget.Global);
 }
 
-async function chooseReportRange() {
-  const current = exportOptions().dateRange;
-  const today = dayKey(new Date());
-  const validateDate = (value) => !localDay(value) ? 'Use YYYY-MM-DD.' :
-    value > today ? 'Choose today or an earlier date.' : undefined;
-  const from = await vscode.window.showInputBox({
-    title: 'Start date', prompt: 'First day to include (YYYY-MM-DD)', value: current?.from || today.slice(0, 7) + '-01',
-    validateInput: validateDate
-  });
-  if (from === undefined || validateDate(from)) return false;
-  const validateEnd = (value) => validateDate(value) || (value < from ? 'End date must be on or after the start date.' : undefined);
-  const to = await vscode.window.showInputBox({
-    title: 'End date', prompt: 'Last day to include (YYYY-MM-DD)', value: current?.to >= from ? current.to : today,
-    validateInput: validateEnd
-  });
-  if (to === undefined || validateEnd(to)) return false;
-  writePref(HOME_DIR, 'report.dateRange', { from, to });
-  return true;
-}
-
 async function pickExportFolder() {
   const picked = await vscode.window.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, canSelectMany: false, openLabel: 'Save reports here' });
   if (picked && picked[0]) await setExportOption('folder', picked[0].fsPath);
@@ -665,10 +750,25 @@ class Panel {
     this.savedScans = null; // the scan results last written to scan-cache.json
     this.lastState = null; // the newest full state posted, so a late plan answer can be posted on top of it
     this.reportProgress = [];
+    this.editors = createReportEditors({
+      vscode,
+      load: (month, run) => {
+        const record = loadRun(HOME_DIR, month, run);
+        return { record, cutoff: originalCutoff(month, run, record), profiles: readProjectProfiles(HOME_DIR) };
+      },
+      save: (ctx, draft, opts) => saveEditedReport(this, ctx, draft, opts),
+      ask: (ctx, req, signal) => askEditor(this, ctx, req, signal),
+      describeAsk: (ctx) => describeAsk(this, ctx),
+      onConnect: () => {
+        vscode.commands.executeCommand('workbench.view.extension.claudeReport');
+        this.post({ type: 'tab', tab: 'connect' });
+      },
+      log
+    });
     this.reportManager = createReportManager({
       vscode, home: HOME_DIR, openReport, runExport: (month, run) => runExport(month, run, { manual: true }),
       isExporting: (month, run) => exportsInProgress.has(month + '/' + run),
-      editReport: (month, run, record) => editSavedReport(this, month, run, record),
+      editReport: (month, run) => openReport(month, run, { edit: true }),
       enhanceReport: (month, run, record, options) => enhanceReport(this, month, run, record, options),
       deepReport: (month, run, record, options) => deepReport(this, month, run, record, options),
       showRuntime, compareReport, refresh: () => this.push(false)
@@ -714,6 +814,8 @@ class Panel {
     if (m.cmd === 'refresh') return this.reloadAll ? this.reloadAll() : this.push(true);
     if (m.cmd === 'create') return createReport(this, Array.isArray(m.projects) ? m.projects : undefined);
     if (m.cmd === 'manage') return this.reportManager.manage(m.month, m.run || '');
+    if (m.cmd === 'editReport') return openReport(m.month, m.run || '', { edit: true });
+    if (m.cmd === 'removeReport') return this.reportManager.remove(m.month, m.run || '');
     if (m.cmd === 'retryFailed') {
       try {
         const record = loadRun(HOME_DIR, m.month, m.run || '');
@@ -780,9 +882,20 @@ class Panel {
     // The folder comes from the host's own dialog, never from the webview.
     if (m.cmd === 'opt') { if (m.key !== 'folder') await setExportOption(m.key, m.value); return this.push(false); }
     if (m.cmd === 'reportRange') {
-      if (m.mode === 'month') writePref(HOME_DIR, 'report.dateRange', null);
-      else if (m.mode !== 'custom' || !await chooseReportRange()) return;
-      return this.push(false);
+      if (m.mode === 'month') {
+        writePref(HOME_DIR, 'report.dateRange', null);
+        return this.push(false);
+      }
+      if (m.mode === 'custom') {
+        const checked = checkDateRange({ from: m.from, to: m.to });
+        if (checked.error) {
+          this.post({ type: 'rangeError', text: checked.error });
+          return;
+        }
+        writePref(HOME_DIR, 'report.dateRange', checked.range);
+        return this.push(false);
+      }
+      return;
     }
     if (m.cmd === 'pickFolder') { await pickExportFolder(); return this.push(false); }
     if (m.cmd === 'export') return runExport(m.month, m.run || '', { manual: true });
@@ -844,7 +957,7 @@ class Panel {
     const dateKey = reportScanKey(output.dateRange);
     if (this.lastMonthScanKey !== dateKey || !this.lastMonthScan?.projects?.length || !Array.isArray(projects)) return null;
     const selectedKeys = new Set(projects);
-    let selected = labelProjects(this.lastMonthScan.projects).filter((p) => p.promptCount >= MIN_PROMPTS);
+    let selected = reportProjectsFrom(this.lastMonthScan.projects).filter((p) => p.promptCount >= MIN_PROMPTS);
     selected = selected.filter((p) => selectedKeys.has(projectKey(p)));
     if (!selected.length) return null;
 
@@ -916,7 +1029,8 @@ class Panel {
       chainMissing: chainMissing(),
       reports: history.filter((r) => !r.archived).map(({ month, run, label, projects, partial, metadata }) => ({
         month, run, label, projects, partial, durationMs: metadata?.durationMs, parentRun: metadata?.parentRun,
-        depth: metadata?.deepPlan ? 'Deep' : undefined
+        depth: metadata?.deepPlan ? 'Deep' : undefined,
+        ...(metadata?.actualUsage ? { usageLine: formatUsageLine(metadata.actualUsage.summary, metadata.actualUsage.quota, { local: metadata.actualUsage.local, cancelled: metadata.actualUsage.cancelled }) } : {})
       })),
       archivedReportCount: history.filter((r) => r.archived).length,
       planSources: SOURCES.filter((s) => s.plan).map((s) => s.id),
@@ -996,16 +1110,36 @@ class Panel {
       const month = dateRange ? dateRange.to.slice(0, 7) : monthKey();
       const key = reportScanKey(dateRange);
       const maxAge = force ? 0 : SCAN_MAX_AGE_MS;
-      const [scan, monthScan] = await Promise.all([getScan('days', maxAge), getScan(key, maxAge, { month, dateRange })]);
-      scanned = [scan, monthScan];
+      const [scan, monthScan, su] = await Promise.all([
+        getScan('days', maxAge),
+        getScan(key, maxAge, { month, dateRange }),
+        getScan('sessionUsage', maxAge, {
+          sessionUsage: true,
+          homeDir: HOME_DIR,
+          claudeDir: CLAUDE_DIR,
+          controlFile: path.join(CLAUDE_DIR, 'cursor-claude-control', 'usage-history.json'),
+          calibrations: this.cloudState?.calibrations || {}
+        }).catch(() => null)
+      ]);
+      scanned = [scan, monthScan, su];
       if (request !== this.stateRequest) return;
+      if (su && (su.sessionUsage || su.planUsage)) {
+        base.sessionUsage = su.sessionUsage;
+        base.planUsage = su.planUsage;
+      }
       if (this.lastMonthScan !== monthScan || this.lastMonthScanKey !== key) this.estimateRevision += 1;
       this.lastMonthScan = monthScan;
       this.lastMonthScanKey = key;
       base.estimateRevision = this.estimateRevision;
-      base.reportProjects = labelProjects(monthScan.projects).filter((p) => p.promptCount > 0)
-        .map((p) => ({ id: p.id, name: p.name, hint: p.name === p.baseName ? undefined : p.location,
-          prompts: p.promptCount, tokens: p.totalTokens, eligible: p.promptCount >= MIN_PROMPTS }));
+      base.reportProjects = reportProjectsFrom(monthScan.projects).filter((p) => p.promptCount > 0)
+        .map((p) => ({
+          id: p.id,
+          name: p.name,
+          hint: p.folderLabel ? [p.folderLabel, p.location].filter(Boolean).join(' · ') : (p.name === p.baseName ? undefined : p.location),
+          prompts: p.promptCount,
+          tokens: p.totalTokens,
+          eligible: p.promptCount >= MIN_PROMPTS
+        }));
       const { from, to } = lastDaysRange(WINDOW_DAYS);
       const cwd = workspaceCwd();
       const metrics = {
@@ -1031,7 +1165,15 @@ class Panel {
     if (request !== this.stateRequest) return;
     if (freshPlan) Object.assign(base, freshPlan);
     base.cloud = this.cloudPayload();
-    this.lastScan = { monthLabel: base.monthLabel, metrics: base.metrics, metricSources: base.metricSources, defaultSource: base.defaultSource, reportProjects: base.reportProjects };
+    this.lastScan = {
+      monthLabel: base.monthLabel,
+      metrics: base.metrics,
+      metricSources: base.metricSources,
+      defaultSource: base.defaultSource,
+      reportProjects: base.reportProjects,
+      ...(base.sessionUsage !== undefined ? { sessionUsage: base.sessionUsage } : {}),
+      ...(base.planUsage !== undefined ? { planUsage: base.planUsage } : {})
+    };
     // Scans are reused for two minutes, so most pushes bring nothing new to save.
     if (scanned && base.metrics && !(this.savedScans && scanned.every((s, i) => s === this.savedScans[i]))) {
       this.savedScans = scanned;
@@ -1142,7 +1284,16 @@ async function runReportTask(panel, operation, work) {
     // 'cancelled': the user closed the GPU-memory prompt before a local load.
     if (controller.signal.aborted || error.message === 'cancelled') {
       // Before start() the sidebar still shows the previous run; 'cancelled' would replace its Open report.
-      if (runtime.started) runtime.stage('cancelled', 'Report cancelled');
+      if (runtime.started) {
+        let details;
+        if (runtime.usage().totals.requests > 0 && runtime.usageContext) {
+          try {
+            const { usage } = await buildActualUsage({ runtime, ...runtime.usageContext, cancelled: true });
+            details = { usage };
+          } catch { /* best effort on cancel */ }
+        }
+        runtime.stage('cancelled', 'Report cancelled', details);
+      }
     } else {
       const message = scrubDeep(error.message || String(error));
       runtime.stage('error', message);
@@ -1196,7 +1347,7 @@ async function runProjectReports(projects, route, runtime) {
     baseRun = cloudRunnerFor(route);
   }
   runtime.event([source, cloudProvider, engine, project.model, project.effort, thinking, context && context + ' context tokens'].filter(Boolean).join(' · '));
-  const run = runtime.model(baseRun);
+  const run = runtime.model(baseRun, { provider: route.local ? 'local' : cloudProvider });
   runtime.stage('working', 'Writing project reports');
   const maxOutputTokens = route.local ? (context ? Math.min(3600, Math.floor(context * 0.36)) : 2800) : undefined;
   const result = await generateReports({
@@ -1240,7 +1391,7 @@ async function writeReport(panel, keys, runtime, { dateRange, estimateTime, dept
   const scanStarted = Date.now();
   const scan = await runWorker('scan-worker.js', { month, cutoff, dateRange }, runtime.signal);
   const scanDuration = Math.max(0, Date.now() - scanStarted);
-  let eligible = labelProjects(scan.projects).filter((p) => p.promptCount >= MIN_PROMPTS);
+  let eligible = reportProjectsFrom(scan.projects).filter((p) => p.promptCount >= MIN_PROMPTS);
   if (!eligible.length) {
     vscode.window.showInformationMessage('Not enough prompts in the selected dates.');
     return;
@@ -1250,8 +1401,13 @@ async function writeReport(panel, keys, runtime, { dateRange, estimateTime, dept
   } else {
     // Started from the command palette: pick the projects here.
     const picked = await vscode.window.showQuickPick(
-      eligible.map((p) => ({ label: p.name, description: `${p.promptCount} prompts`,
-        detail: p.name === p.baseName ? undefined : p.location, picked: true, project: p })),
+      eligible.map((p) => ({
+        label: p.name,
+        description: `${p.promptCount} prompts`,
+        detail: p.folderLabel ? [p.folderLabel, p.location].filter(Boolean).join(' · ') : (p.name === p.baseName ? undefined : p.location),
+        picked: true,
+        project: p
+      })),
       { canPickMany: true, title: 'Projects for the report' });
     if (!picked) return;
     eligible = picked.map((x) => x.project);
@@ -1277,25 +1433,41 @@ async function writeReport(panel, keys, runtime, { dateRange, estimateTime, dept
   const providerLabel = PROVIDERS[cloudProvider]?.label;
   const gitProjects = await addGitEvidence(eligible, month, cutoff, runtime, dateRange);
   const evidence = captureEvidence(gitProjects);
-  const projects = gitProjects.map((p, i) => ({ ...p, prompts: evidence[i].prompts }));
+  const profiles = readProjectProfiles(HOME_DIR);
+  const projects = gitProjects.map((p, i) => {
+    const note = (p.id && profiles[p.id]?.note) || undefined;
+    return { ...p, prompts: evidence[i].prompts, ...(note ? { note } : {}) };
+  });
+  const notedNames = projects.filter((p) => p.note).map((p) => p.name);
   const impact = local ? null : buildImpactEstimate({
     provider: cloudProvider,
     cloudState,
     workload: quickWorkload(projects, route, { estimateTime, overview: depth !== 'deep' })
   });
   const where = local ? 'on this computer with ' + engineName(local.engine) : 'with ' + providerLabel;
-  const detail = local ? undefined : [
-    'Redacted prompts are sent through your ' + providerLabel + '.', ...impact.detailLines,
-    ...(depth === 'deep' ? ['A separate confirmation will show the planned Deep review workload.'] : [])
-  ].join('\n');
+  const contextLine = notedNames.length ? [`Project context included for: ${notedNames.join(', ')}.`] : [];
+  const detail = local
+    ? (contextLine.length ? contextLine.join('\n') : undefined)
+    : [
+      'Redacted prompts are sent through your ' + providerLabel + '.', ...impact.detailLines,
+      ...contextLine,
+      ...(depth === 'deep' ? ['A separate confirmation will show the planned Deep review workload.'] : [])
+    ].join('\n');
   const ok = await vscode.window.showInformationMessage(
     'Create the ' + label + ' report for ' + eligible.length + (eligible.length === 1 ? ' project ' : ' projects ') + where + '?',
-    local ? { modal: true } : { modal: true, detail }, 'Create');
+    detail ? { modal: true, detail } : { modal: true }, 'Create');
   if (ok !== 'Create') return;
 
   vscode.commands.executeCommand('workbench.view.extension.claudeReport');
   panel.post({ type: 'tab', tab: 'report' });
   runtime.start();
+  runtime.usageContext = {
+    provider: local ? 'local' : cloudProvider,
+    local: Boolean(local),
+    cloudState,
+    before: local ? null : snapshotQuotaWindows(cloudProvider, cloudState),
+    startedAt: Date.now()
+  };
   runtime.event('Preflight activity scan', scanDuration);
   const result = await runProjectReports(projects, { ...route, estimateTime }, runtime);
   if (!Object.keys(result.reports).length) throw new Error('Every project failed. See the project rows and runtime log for details.');
@@ -1306,7 +1478,7 @@ async function writeReport(panel, keys, runtime, { dateRange, estimateTime, dept
   if (depth !== 'deep' && !overview) vscode.window.showWarningMessage('The report was saved without the overview cards.');
   const data = buildData({ month, scan: { projects }, reports: result.reports, user, overview, now: new Date(cutoff), dateRange });
   data.failures = result.failures;
-  const run = saveGeneratedReport(panel, data, result, runtime, { cutoff, evidenceKind: 'sampled', kind: 'generated', estimateTime,
+  const run = await saveGeneratedReport(panel, data, result, runtime, { cutoff, evidenceKind: 'sampled', kind: 'generated', estimateTime,
     ...quotaMetadata(impact),
     ...(depth === 'deep' && { pendingOverview: true }) }, evidence);
   return { month, run, route };
@@ -1319,38 +1491,255 @@ async function writeOverview({ user, month, projects, result, runtime, dateRange
   return scrubDeep(await generateOverview({ entry, run: result.run, ...result.overview, signal: runtime.signal }));
 }
 
-function saveGeneratedReport(panel, data, result, runtime, metadata, evidence) {
+async function saveGeneratedReport(panel, data, result, runtime, metadata, evidence) {
   const { provider, cloudProvider, planLabel, model, effort, engine, thinking, context } = result;
+  runtime.signal.throwIfAborted();
+  const { actualUsage: _prevUsage, ...cleanMetadata } = metadata || {};
+  const usageCtx = runtime.usageContext || {
+    provider: provider === 'local' ? 'local' : cloudProvider,
+    local: provider === 'local',
+    cloudState: null,
+    before: null,
+    startedAt: undefined
+  };
+  const { actualUsage, usage } = await buildActualUsage({ runtime, ...usageCtx });
   runtime.signal.throwIfAborted();
   runtime.stage('saving', 'Saving the report');
   const run = saveRun(HOME_DIR, data, reportsByProject(data.projects), renderDocument(data), new Date(), {
-    metadata: { ...metadata, provider, ...(cloudProvider ? { cloudProvider, planLabel: planLabel || '' } : {}), model, effort, engine, thinking, context, ...runtime.metadata() }, evidence
+    metadata: { ...cleanMetadata, provider, ...(cloudProvider ? { cloudProvider, planLabel: planLabel || '' } : {}), model, effort, engine, thinking, context, actualUsage, ...runtime.metadata() }, evidence
   });
   const partial = Boolean(data.failures?.length);
-  runtime.stage('done', partial ? 'Partial report saved' : metadata.pendingOverview ? 'Project drafts saved' : 'Report ready', { month: data.month, run, partial });
+  runtime.stage('done', partial ? 'Partial report saved' : cleanMetadata.pendingOverview ? 'Project drafts saved' : 'Report ready', { month: data.month, run, partial, usage });
   if (partial) vscode.window.showWarningMessage('Report saved, though some projects could not be included.');
   void panel.push(false);
   return run;
 }
 
-async function editSavedReport(panel, month, parentRun, record) {
-  const edit = await editProject(vscode, record.data);
-  if (!edit) return;
-  const key = projectKey(edit.project);
-  const removed = edit.remove ? new Set([key]) : new Set();
-  const data = reviseProjects(record.data, edit.replacement ? new Map([[key, edit.replacement]]) : new Map(), removed);
-  if (edit.replacement) data.failures = data.failures?.map((failure) =>
-    (failure.id || failure.project) === key ? { ...failure, id: key, project: edit.replacement.name } : failure);
-  const overrides = { ...record.metadata.overrides };
-  if (edit.remove) delete overrides[key];
-  if (edit.overrides && Object.keys(edit.overrides).length) overrides[key] = { ...overrides[key], ...edit.overrides };
-  const metadata = { ...record.metadata, cutoff: originalCutoff(month, parentRun, record), overrides, kind: 'edited', parentRun };
+async function describeAsk(sidebar, ctx) {
+  if (localConfig().enabled) {
+    return { available: false, reason: 'Ask requires a connected cloud hook. Switch Report model to Cloud in Connect.' };
+  }
+  const cloudState = sidebar.cloudState || await sidebar.scanCloud();
+  const providerId = activeCloudProvider(cloudState);
+  const connected = connectedCloudProviders(cloudState).find((p) => p.id === providerId);
+  if (!connected) {
+    return { available: false, reason: 'Connect a cloud hook in the Connect tab to use Ask.' };
+  }
+  const route = requireCloudHook(cloudState, providerId);
+  const overviewModel = route.models.overview;
+  const modelEntry = cloudState.modelsByProvider?.[providerId]?.find((m) => m.id === overviewModel.model);
+  const modelLabel = modelEntry?.label || overviewModel.model;
+  const detected = cloudState.providers?.find((p) => p.id === providerId);
+  const providerLabel = detected?.label || PROVIDERS[providerId]?.label || providerId;
+  const planLabel = route.planLabel || '';
+
+  const sampleDraft = toDraft(ctx.record.data, { profiles: ctx.profiles, metadata: ctx.record.metadata });
+  const notes = Object.fromEntries((sampleDraft.projects || []).map((p) => [p.key, p.note || '']));
+  const evidenceByKey = new Map((ctx.record.evidence || []).map((ev) => [projectKey(ev), ev]));
+  const period = ctx.record.data.dateRange || ctx.record.data.month;
+  const estimateFor = (promptChars) => buildImpactEstimate({
+    provider: providerId,
+    cloudState,
+    workload: estimateReviseWorkload({
+      promptChars,
+      provider: providerId,
+      model: overviewModel.model,
+      effort: overviewModel.effort
+    })
+  }).summaryLine;
+
+  const estimates = {};
+  const reportPrompt = buildRevisePrompt({ scope: 'report', instruction: '', draft: sampleDraft, notes, period });
+  estimates.report = { summaryLine: estimateFor(reportPrompt.length) };
+  for (const p of ctx.record.data.projects || []) {
+    const key = projectKey(p);
+    const ev = evidenceByKey.get(key);
+    const hasEvidence = Boolean(ev?.prompts?.length);
+    if (p.report) {
+      const projPrompt = buildRevisePrompt({ scope: 'project', instruction: '', draft: sampleDraft, key, evidence: ev, notes, period });
+      estimates[key] = { summaryLine: estimateFor(projPrompt.length), hasEvidence };
+    } else {
+      estimates[key] = { summaryLine: '', hasEvidence };
+    }
+  }
+  return { available: true, modelLabel, providerLabel, planLabel, estimates };
+}
+
+async function askEditor(sidebar, ctx, req, signal) {
+  if (localConfig().enabled) {
+    throw new Error('Ask requires a connected cloud hook.');
+  }
+  const cloudState = sidebar.cloudState || await sidebar.scanCloud();
+  const route = requireCloudHook(cloudState, activeCloudProvider(cloudState));
+  const { model, effort } = route.models.overview;
+
+  const notes = {};
+  for (const orig of ctx.record.data.projects || []) {
+    const k = projectKey(orig);
+    const saved = (orig.id && ctx.profiles?.[orig.id]?.note) || ctx.record.metadata?.projectNotes?.[k] || '';
+    if (saved) notes[k] = saved;
+  }
+  for (const dp of req.draft?.projects || []) {
+    if (dp.removed) continue;
+    const cleaned = cleanProjectNote(dp.note || '');
+    if (cleaned) notes[dp.key] = cleaned;
+    else delete notes[dp.key];
+  }
+
+  const comments = (Array.isArray(req.comments) ? req.comments : []).filter((c) => String(c?.text ?? '').trim());
+  const target = comments.length ? resolveCommentScope(comments, req.draft)
+    : { scope: req.scope === 'project' ? 'project' : 'report', key: req.key };
+  const scope = target.scope;
+  const evidence = scope === 'project'
+    ? (ctx.record.evidence || []).find((ev) => projectKey(ev) === target.key)
+    : undefined;
+  const targetProj = scope === 'project'
+    ? (req.draft?.projects || []).find((p) => p.key === target.key)
+    : null;
+  const requestText = String(req.instruction || '').trim() ||
+    comments.map((c) => (c.where ? c.where + ': ' : '') + String(c.text).trim()).join(' · ');
+  const prompt = buildRevisePrompt({
+    scope,
+    instruction: req.instruction,
+    comments: comments.map((c) => ({ where: c.where, text: c.text })),
+    draft: req.draft,
+    key: target.key,
+    evidence,
+    notes,
+    period: ctx.record.data.dateRange || ctx.record.data.month
+  });
+  signal?.throwIfAborted();
+  const tally = createUsageTally();
+  let captured = null;
+  let raw;
+  try {
+    raw = await cloudRunnerFor(route)({
+      model,
+      effort,
+      kind: 'revise',
+      label: scope === 'project' ? (targetProj?.name || target.key) : 'Report revision',
+      prompt,
+      signal,
+      onTokenUsage: (totalInput, u) => {
+        if (u && typeof u === 'object') captured = u;
+        else if (Number.isFinite(totalInput) && totalInput > 0) captured = { input: totalInput, output: 0, cacheRead: 0, cacheCreate: 0 };
+      }
+    });
+    tally.add({ provider: route.cloudProvider, model, effort, kind: 'revise', usage: captured, failed: false });
+  } catch (err) {
+    tally.add({ provider: route.cloudProvider, model, effort, kind: 'revise', usage: captured, failed: true });
+    throw err;
+  }
+  signal?.throwIfAborted();
+  const parsed = scrubDeep(parseRevision(raw, { scope, draft: req.draft, key: target.key }));
+  const summary = tally.summary();
+  const quota = compareRun({ summary, calibration: cloudState?.calibrations?.[route.cloudProvider] });
+  const usage = { line: formatUsageLine(summary, quota, { scope: 'ask' }) };
+  const revision = {
+    scope,
+    ...(scope === 'project' ? { project: scrubDeep(String(targetProj?.name || target.key)) } : {}),
+    ...(comments.length ? { comments: comments.length } : {}),
+    instruction: scrubDeep(requestText).slice(0, 300),
+    provider: route.cloudProvider,
+    model,
+    effort,
+    at: new Date().toISOString(),
+    usage: {
+      model,
+      tokens: summary.totals.tokens,
+      input: summary.totals.input,
+      output: summary.totals.output,
+      cacheRead: summary.totals.cacheRead,
+      cacheCreate: summary.totals.cacheCreate
+    }
+  };
+  return {
+    draft: parsed.draft,
+    changed: parsed.changed,
+    note: parsed.notes.join(' '),
+    notes: parsed.notes,
+    revision,
+    usage
+  };
+}
+
+function saveEditedReport(sidebar, ctx, draft, { revisions = [] } = {}) {
+  let applied;
+  try {
+    applied = applyDraft(ctx.record, draft, { profiles: ctx.profiles });
+  } catch (err) {
+    return { error: err?.message || String(err) };
+  }
+  const origProjects = new Map((ctx.record.data.projects || []).map((p) => [projectKey(p), p]));
+  const nextProjectNotes = {};
+  let notesChanged = false;
+  const remainingKeys = new Set();
+  for (const dp of (draft?.projects || [])) {
+    if (dp.removed) continue;
+    remainingKeys.add(dp.key);
+    const cleaned = cleanProjectNote(dp.note || '');
+    if (cleaned) nextProjectNotes[dp.key] = cleaned;
+    const orig = origProjects.get(dp.key);
+    const prior = cleanProjectNote((orig?.id && ctx.profiles?.[orig.id]?.note) || ctx.record.metadata?.projectNotes?.[dp.key] || '');
+    if (cleaned !== prior) notesChanged = true;
+  }
+  for (const oldKey of Object.keys(ctx.record.metadata?.projectNotes || {})) {
+    if (!remainingKeys.has(oldKey)) notesChanged = true;
+  }
+  if (!applied.changed && !notesChanged && !revisions.length) return { error: 'No changes to save.' };
+
+  const parentExists = fs.existsSync(path.join(reportDir(ctx.month, ctx.run), 'report.json'));
+  const notice = parentExists ? 'Revision saved.' : 'Revision saved (the original report was deleted).';
+  const nextRevisions = [...(ctx.record.metadata?.revisions || []), ...revisions];
+  const metadata = {
+    ...ctx.record.metadata,
+    cutoff: ctx.cutoff,
+    overrides: applied.overrides,
+    overviewOverrides: applied.overviewOverrides,
+    kind: 'edited',
+    parentRun: ctx.run,
+    edit: applied.edit
+  };
+  if (Object.keys(nextProjectNotes).length) metadata.projectNotes = nextProjectNotes;
+  else delete metadata.projectNotes;
+  if (nextRevisions.length) metadata.revisions = nextRevisions;
+  else delete metadata.revisions;
   delete metadata.events;
   delete metadata.durationMs;
-  saveRun(HOME_DIR, data, reportsByProject(data.projects), renderDocument(data), new Date(), {
-    metadata, evidence: record.evidence?.filter((p) => !removed.has(projectKey(p))) ?? null
+  delete metadata.actualUsage;
+  if (applied.data.overview && metadata.pendingOverview) metadata.pendingOverview = false;
+  const kept = new Set((applied.data.projects || []).map(projectKey));
+  const evidence = ctx.record.evidence?.filter((p) => kept.has(projectKey(p))) ?? null;
+  const newRun = saveRun(HOME_DIR, applied.data, reportsByProject(applied.data.projects), renderDocument(applied.data), new Date(), {
+    metadata, evidence
   });
-  void panel.push(false);
+  const profilePatches = new Map();
+  const ensurePatch = (id, folder) => {
+    if (!profilePatches.has(id)) profilePatches.set(id, { folder });
+    return profilePatches.get(id);
+  };
+  for (const r of applied.renames) {
+    if (!r.remember || !r.id) continue;
+    const orig = origProjects.get(r.key);
+    const folderName = orig?.baseName || (r.id && ctx.profiles?.[r.id]?.folder) || r.from;
+    ensurePatch(r.id, folderName).name = r.reverted ? '' : r.to;
+  }
+  for (const dp of (draft?.projects || [])) {
+    if (dp.removed || !dp.keepNote) continue;
+    const orig = origProjects.get(dp.key);
+    if (!orig?.id) continue;
+    const cleanedNote = cleanProjectNote(dp.note || '');
+    const priorNote = ctx.profiles?.[orig.id]?.note || '';
+    if (cleanedNote !== priorNote) {
+      const folderName = orig.baseName || ctx.profiles?.[orig.id]?.folder || orig.name;
+      ensurePatch(orig.id, folderName).note = cleanedNote;
+    }
+  }
+  for (const [id, patch] of profilePatches) {
+    updateProjectProfile(HOME_DIR, id, patch);
+  }
+  void sidebar.push(false);
+  return { run: newRun, notice };
 }
 
 function originalCutoff(month, run, record) {
@@ -1465,6 +1854,13 @@ async function deepReport(panel, month, parentRun, record, options = {}) {
       runtime.stage('cancelled', 'Deep review cancelled');
       return;
     }
+    runtime.usageContext = {
+      provider: target ? 'local' : cloudProvider,
+      local: Boolean(target),
+      cloudState,
+      before: target ? null : snapshotQuotaWindows(cloudProvider, cloudState),
+      startedAt: Date.now()
+    };
     let runner;
     if (target) {
       runtime.stage('gathering', 'Preparing the Deep review model');
@@ -1489,8 +1885,14 @@ async function deepReport(panel, month, parentRun, record, options = {}) {
     runtime.stage('working', reviewing);
     // The plan above is a hard cap: a stray request for another depth or past the planned count is refused before it runs.
     const requestGuard = requestBudget({ depth: effort, limits: { 'deep-review': plannedRequests(plan).limit, overview: Number(finalize) } });
-    const run = requestGuard(runtime.model((request) => runner({ ...request,
-      onTokenUsage: (count) => runtime.event(request.label + ' · actual input ' + count.toLocaleString() + ' tokens') })));
+    const guarded = requestGuard(runtime.model((request) => runner(request), { provider: target ? 'local' : cloudProvider }));
+    const run = (request) => guarded({
+      ...request,
+      onTokenUsage: (count, usage) => {
+        runtime.event(request.label + ' · actual input ' + count.toLocaleString() + ' tokens');
+        request.onTokenUsage?.(count, usage);
+      }
+    });
     const audited = new Map();
     for (const review of reviews) {
       runtime.progress({ project: review.name, status: 'queued' });
@@ -1518,11 +1920,16 @@ async function deepReport(panel, month, parentRun, record, options = {}) {
     };
     if (audited.size || options.finalizeOverview || record.metadata.pendingOverview) {
       runtime.stage('overview', 'Writing the final report with ' + finalModel.model);
-      const entry = buildDeepEntry(revised);
+      const profiles = readProjectProfiles(HOME_DIR);
+      const notes = Object.fromEntries(revised.projects.map((p) => {
+        const key = projectKey(p);
+        return [key, (p.id && profiles[p.id]?.note) || record.metadata?.projectNotes?.[key] || ''];
+      }).filter(([, v]) => v));
+      const entry = buildDeepEntry(revised, { notes });
       const overview = scrubDeep(await generateOverview({ entry, run, ...finalModel, signal: runtime.signal, label: finalModel.model + ' final report' }));
       if (overview) {
         const { promptingSummary, ...cards } = overview;
-        revised.overview = cards;
+        revised.overview = applyOverviewOverrides(cards, record.metadata.overviewOverrides);
         if (promptingSummary) revised.promptingReview.summary = promptingSummary;
         revised.overviewStale = false;
       } else {
@@ -1531,16 +1938,18 @@ async function deepReport(panel, month, parentRun, record, options = {}) {
       }
     }
     runtime.signal.throwIfAborted();
+    const { actualUsage, usage } = await buildActualUsage({ runtime, ...runtime.usageContext });
+    runtime.signal.throwIfAborted();
     runtime.stage('saving', 'Saving Deep prompting review');
-    const { cloudProvider: previousHook, planLabel: previousPlan, estimatedQuota: previousEstimate, ...priorMetadata } = record.metadata;
+    const { cloudProvider: previousHook, planLabel: previousPlan, estimatedQuota: previousEstimate, actualUsage: _prevUsage, ...priorMetadata } = record.metadata;
     saved = saveRun(HOME_DIR, revised, reportsByProject(revised.projects), renderDocument(revised), new Date(), {
       metadata: { ...priorMetadata, cutoff, parentRun, kind: 'deep', provider: target ? 'local' : 'cloud',
         ...(cloudProvider ? { cloudProvider, planLabel, ...quotaMetadata(impact) } : {}),
-        model: model.model, effort, finalizerModel: finalModel.model, pendingOverview: false, deepPlan: plan, ...runtime.metadata() },
+        model: model.model, effort, finalizerModel: finalModel.model, pendingOverview: false, deepPlan: plan, actualUsage, ...runtime.metadata() },
       evidence: record.evidence
     });
     const partial = Boolean(revised.reviewFailures.length || revised.failures?.length);
-    runtime.stage('done', partial ? 'Partial Deep report saved' : 'Deep report ready', { month, run: saved, partial });
+    runtime.stage('done', partial ? 'Partial Deep report saved' : 'Deep report ready', { month, run: saved, partial, usage });
     void panel.push(false);
   });
   return saved;
@@ -1632,10 +2041,12 @@ async function getEnhancementEvidence(selected, record, month, cutoff, runtime) 
     for (const project of withGit) rebuilt.set(project.id, project);
     for (const project of captureEvidence(withGit)) captured.set(projectKey(project), { ...project, rebuilt: true });
   }
+  const profiles = readProjectProfiles(HOME_DIR);
   const projects = selected.map((project) => {
     const key = projectKey(project);
     const previousExpandedWords = project.report?.examples?.some((example) => example.detail) ? undefined : expandedProjectWords(project.report);
-    return { ...captured.get(key), id: key, name: project.name, git: project.git ?? rebuilt.get(key)?.git, previousExpandedWords };
+    const note = (project.id && profiles[project.id]?.note) || record.metadata?.projectNotes?.[key] || undefined;
+    return { ...captured.get(key), id: key, name: project.name, git: project.git ?? rebuilt.get(key)?.git, previousExpandedWords, ...(note ? { note } : {}) };
   });
   return { projects, evidence: [...captured.values()], rebuilt: missing.length > 0 };
 }
@@ -1676,6 +2087,13 @@ async function enhanceReport(panel, month, parentRun, record, { failedOnly = fal
     ].join('\n');
     if (await vscode.window.showInformationMessage('Enhance this saved report?', { modal: true, detail }, 'Enhance') !== 'Enhance') return;
     runtime.start();
+    runtime.usageContext = {
+      provider: route.local ? 'local' : route.cloudProvider,
+      local: Boolean(route.local),
+      cloudState: route.cloudState,
+      before: route.local ? null : snapshotQuotaWindows(route.cloudProvider, route.cloudState),
+      startedAt: Date.now()
+    };
     const result = await runProjectReports(input.projects, { ...route, estimateTime }, runtime);
     if (!Object.keys(result.reports).length) throw new Error('Enhancement failed for every selected project. See the runtime log for details.');
     const evidenceById = new Map(input.projects.map((p) => [p.id, p]));
@@ -1694,15 +2112,26 @@ async function enhanceReport(panel, month, parentRun, record, { failedOnly = fal
     ];
     if (all && !revised.failures.length) {
       const reports = Object.fromEntries(revised.projects.map((p) => [projectKey(p), p.report]));
-      const projects = revised.projects.map((p) => ({
-        ...p, id: projectKey(p), totalTokens: p.tokens, promptCount: p.prompts,
-        prompts: evidenceById.get(projectKey(p))?.prompts || []
-      }));
-      revised.overview = await writeOverview({ user: data.user, month, projects, result: { ...result, reports }, runtime, dateRange: data.dateRange });
+      const projects = revised.projects.map((p) => {
+        const note = evidenceById.get(projectKey(p))?.note;
+        return {
+          ...p, id: projectKey(p), totalTokens: p.tokens, promptCount: p.prompts,
+          prompts: evidenceById.get(projectKey(p))?.prompts || [],
+          ...(note ? { note } : {})
+        };
+      });
+      revised.overview = applyOverviewOverrides(
+        await writeOverview({ user: data.user, month, projects, result: { ...result, reports }, runtime, dateRange: data.dateRange }),
+        metadata.overviewOverrides
+      );
       revised.overviewStale = !revised.overview;
+    } else if (metadata.overviewOverrides && Object.keys(metadata.overviewOverrides).length && data.overview) {
+      revised.overview = applyOverviewOverrides(data.overview, metadata.overviewOverrides);
     }
-    saveGeneratedReport(panel, revised, result, runtime, {
-      cutoff, parentRun, overrides: metadata.overrides, kind: 'enhanced', estimateTime, ...quotaMetadata(impact),
+    await saveGeneratedReport(panel, revised, result, runtime, {
+      cutoff, parentRun, overrides: metadata.overrides, overviewOverrides: metadata.overviewOverrides,
+      ...(metadata.projectNotes ? { projectNotes: metadata.projectNotes } : {}),
+      kind: 'enhanced', estimateTime, ...quotaMetadata(impact),
       evidenceKind: input.rebuilt || input.evidence.some((p) => p.rebuilt) ? 'rebuilt' : 'sampled',
     }, input.evidence);
   });
@@ -1716,6 +2145,12 @@ function showRuntime(month, run, { metadata }) {
   channel.appendLine('\nClaude Report runtime · ' + (run || month) + ' · ' + formatDuration(metadata.durationMs));
   for (const { atMs, text, durationMs } of metadata.events) {
     channel.appendLine('+' + formatDuration(atMs) + '  ' + text + (durationMs === undefined ? '' : ' (' + formatDuration(durationMs) + ')'));
+  }
+  if (metadata.actualUsage) {
+    const au = metadata.actualUsage;
+    for (const line of formatUsageDetail(au.summary, au.quota, { local: au.local })) {
+      channel.appendLine(line);
+    }
   }
   channel.show();
 }
@@ -1757,6 +2192,7 @@ function syncRuntime(context) {
 }
 
 let timer = null;
+let activeEditors = null;
 
 function activate(context) {
   migrateLegacy(HOME_DIR);
@@ -1780,6 +2216,7 @@ function activate(context) {
   if (timer.unref) timer.unref();
 
   const panel = new Panel(context);
+  activeEditors = panel.editors;
   // Refresh is a soft reload of the extension: caches dropped, status bar redrawn, sidebar page rebuilt, data read again.
   panel.reloadAll = async () => {
     Object.keys(scans).forEach((k) => delete scans[k]);
@@ -1788,7 +2225,11 @@ function activate(context) {
     if (panel.view) panel.reset(); else await panel.push(true);
   };
   const reg = (id, fn) => context.subscriptions.push(vscode.commands.registerCommand(id, fn));
-  context.subscriptions.push(...slots, vscode.window.registerWebviewViewProvider('claudeReport.metrics', panel, { webviewOptions: { retainContextWhenHidden: true } }));
+  context.subscriptions.push(
+    ...slots,
+    vscode.window.registerWebviewViewProvider('claudeReport.metrics', panel, { webviewOptions: { retainContextWhenHidden: true } }),
+    { dispose: () => panel.editors.dispose() }
+  );
   if (vscode.window.onDidCloseTerminal) {
     context.subscriptions.push(vscode.window.onDidCloseTerminal((terminal) => {
       if (panel.signInTerminals.delete(terminal)) void panel.scanCloud(true);
@@ -1806,6 +2247,8 @@ function activate(context) {
 function deactivate() {
   if (timer) clearInterval(timer);
   timer = null;
+  activeEditors?.dispose();
+  activeEditors = null;
 }
 
 module.exports = { activate, deactivate, _sessions: { newSession, resumeSession } };

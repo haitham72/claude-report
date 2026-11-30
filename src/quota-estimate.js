@@ -115,6 +115,17 @@ function estimateDeepWorkload(planItems, { provider = 'claude', projectModel = '
   };
 }
 
+function estimateReviseWorkload({ promptChars, provider = 'claude', model = 'sonnet', effort = 'high' } = {}) {
+  const tokensIn = approxTokens(Math.max(1, Number(promptChars) || 0));
+  const tokensOutLow = 350;
+  const tokensOutHigh = 950;
+  const mw = modelWeight(provider, model);
+  const em = effortMultiplier(effort);
+  const peuLow = Math.round(weightedUnits({ input: tokensIn, output: tokensOutLow, modelWeight: mw, effortMultiplier: em }));
+  const peuHigh = Math.round(weightedUnits({ input: tokensIn, output: tokensOutHigh, modelWeight: mw, effortMultiplier: em }));
+  return { requests: 1, tokensIn, tokensOutLow, tokensOutHigh, peuLow, peuHigh };
+}
+
 function formatPctRange(pair) {
   if (!pair) return '';
   const [lo, hi] = pair;
@@ -261,6 +272,7 @@ module.exports = {
   approxTokens,
   estimateQuickWorkload,
   estimateDeepWorkload,
+  estimateReviseWorkload,
   estimateSubscriptionImpact,
   activeQuotaWindows,
   freshQuotaReading,

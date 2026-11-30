@@ -77,3 +77,22 @@
 .hmore { display: flex; justify-content: center; padding: 2px 14px 4px; }
 .hmore-t { appearance: none; display: inline-flex; align-items: center; gap: 4px; border: 0; background: transparent; padding: 0; cursor: pointer; color: var(--mute2); font: 9.5px var(--mono); letter-spacing: .06em; text-transform: uppercase; }
 .hmore-t .hmore-arrow { font-size: 8px; }
+.plan-usage { --other: var(--mute); }
+.pw-group + .pw-group { border-top: 1px solid var(--hair); margin-top: 4px; padding-top: 4px; }
+.pw-provider { font-family: var(--mono); font-size: 10px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--vscode-foreground); padding: 4px 0 2px; }
+.pw-row { display: flex; flex-direction: column; gap: 4px; padding: 6px 0; font: 10px var(--mono); color: var(--mute); }
+.pw-row + .pw-row { border-top: 1px solid var(--hair-soft); }
+.pw-bar { display: flex; height: 7px; overflow: hidden; border-radius: 4px; background: var(--hair); gap: 1px; }
+.pw-seg { display: block; height: 100%; min-width: 2px; flex: 0 0 auto; }
+.pw-report { background: var(--accent); opacity: .75; }
+.pw-unexplained { background: var(--mute2); opacity: .45; }
+.pw-legend { display: flex; flex-wrap: wrap; gap: 3px 8px; font-size: 9.5px; color: var(--mute2); line-height: 1.35; }
+.pw-item { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.pw-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; flex: 0 0 auto; }
+.pw-earlier { margin: 2px 0; font: 10px var(--mono); color: var(--mute); }
+.pw-earlier > summary { cursor: pointer; padding: 4px 0; color: var(--mute2); user-select: none; list-style-position: inside; }
+.pw-earlier > summary:hover { color: var(--vscode-foreground); }
+.pw-earlier[open] > summary { color: var(--mute); margin-bottom: 2px; }
+.pw-earlier .pw-row { border-top: 1px solid var(--hair-soft); }
+.pw-week { font: 10px var(--mono); color: var(--mute2); padding: 5px 0 2px; border-top: 1px solid var(--hair-soft); }
+.plan-usage .usenote { padding: 6px 0 2px; }

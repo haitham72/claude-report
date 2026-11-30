@@ -202,3 +202,46 @@ test('a prompt note is kept, cut to its word limit, and left out when empty', ()
   assert.ok(!('promptNote' in g.parseReport(JSON.stringify(good('a', { promptNote: '  ' })), 'a')));
   assert.ok(!('promptNote' in g.parseReport(JSON.stringify(good('a')), 'a')));
 });
+
+test('sliceProject and buildProjectPrompt include userContext only when project.note is non-empty', () => {
+  const withNote = { ...proj('Alpha', 3), note: '  Internal billing portal for regional teams.  ' };
+  const sliceWithNote = g.sliceProject(withNote);
+  assert.strictEqual(sliceWithNote.userContext, 'Internal billing portal for regional teams.');
+  const promptWithNote = g.buildProjectPrompt(sliceWithNote);
+  assert.match(promptWithNote, /"userContext":"Internal billing portal for regional teams\."/);
+  assert.match(promptWithNote, /`userContext` is the person's own description/);
+
+  const emptyNote = { ...proj('Beta', 3), note: '   ' };
+  const sliceEmpty = g.sliceProject(emptyNote);
+  assert.ok(!('userContext' in sliceEmpty));
+  const sliceMissing = g.sliceProject(proj('2026-folder', 3));
+  assert.ok(!('userContext' in sliceMissing));
+  assert.doesNotMatch(g.buildProjectPrompt(sliceMissing), /"userContext"/);
+});
+
+test('normalise, usableExamples and helper constants are exported and behave as expected', () => {
+  assert.ok(typeof g.SHAPE === 'string' && g.SHAPE.includes('"summary"'));
+  assert.match(g.limitsText(), /summary at most 35 words/);
+  assert.deepStrictEqual(g.STATUSES, ['requested', 'recorded', 'verified']);
+  assert.deepStrictEqual(g.extractJson('prefix {"a": 1} suffix', '{'), { a: 1 });
+
+  const ex = g.usableExamples([
+    { task: '  Ship Alpha parser  ', status: 'verified', detail: 'Added tests.', basis: '2026-11-02 prompt', withoutAIMinutes: 120, withAIMinutes: 30 },
+    { task: '   ', status: 'recorded' },
+    { task: 'Plan Beta rollout', status: 'requested', withoutAIMinutes: 60, withAIMinutes: 15 },
+    { task: 'Bad status fallback', status: 'unknown' }
+  ], { estimateTime: true });
+  assert.strictEqual(ex.length, 3);
+  assert.strictEqual(ex[0].task, 'Ship Alpha parser');
+  assert.strictEqual(ex[0].status, 'verified');
+  assert.strictEqual(ex[0].withoutAI, '~2 h');
+  assert.strictEqual(ex[0].withAI, '~30 min');
+  assert.strictEqual(ex[0].timeSource, 'estimated');
+  assert.strictEqual(ex[1].withoutAI, '');
+  assert.strictEqual('status' in ex[2], false);
+
+  assert.strictEqual(g.normalise({ summary: 'Only summary', examples: [] }, 'Alpha'), null);
+  const emptyAllowed = g.normalise({ summary: 'Only summary', examples: [] }, 'Alpha', { allowEmpty: true });
+  assert.strictEqual(emptyAllowed.project, 'Alpha');
+  assert.deepStrictEqual(emptyAllowed.examples, []);
+});

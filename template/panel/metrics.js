@@ -225,6 +225,136 @@
     return color;
   }
 
+  var USAGE_CAVEAT = 'Plan % counts all use of your account, including claude.ai and other devices. Readings are whole percents and refresh when the status line or usage poll runs. Model weights are approximate.';
+
+  function toMs(ts) {
+    var v = Number(ts);
+    if (!isFinite(v) || v <= 0) return 0;
+    return v >= 1e12 ? v : v * 1000;
+  }
+  function pad2(n) { return n < 10 ? '0' + n : '' + n; }
+  function fmtTime(ms) {
+    var d = new Date(ms);
+    return isFinite(d.getTime()) ? pad2(d.getHours()) + ':' + pad2(d.getMinutes()) : '';
+  }
+  function fmtDayTime(ms) {
+    var d = new Date(ms);
+    if (!isFinite(d.getTime())) return '';
+    return d.toLocaleDateString([], { weekday: 'short' }) + ' ' + fmtTime(ms);
+  }
+  function sameLocalDay(a, b) {
+    return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  }
+  function fmtWindowSpan(w, now) {
+    var endMs = toMs(w && w.resetsAt);
+    var startMs = toMs(w && w.start) || (endMs ? endMs - 5 * HOUR : 0);
+    if (!endMs && startMs) endMs = startMs + 5 * HOUR;
+    if (!startMs) return 'Earlier window';
+    var startDate = new Date(startMs);
+    var ref = new Date(Number.isFinite(now) ? now : Date.now());
+    var today = new Date(ref.getFullYear(), ref.getMonth(), ref.getDate());
+    var yesterday = new Date(ref.getFullYear(), ref.getMonth(), ref.getDate() - 1);
+    var dayLabel;
+    if (sameLocalDay(startDate, today)) dayLabel = 'Today';
+    else if (sameLocalDay(startDate, yesterday)) dayLabel = 'Yesterday';
+    else dayLabel = startDate.toLocaleDateString([], { weekday: 'short' }) + ' ' + startDate.getDate() + ' ' + startDate.toLocaleDateString([], { month: 'short' });
+    return dayLabel + ' ' + fmtTime(startMs) + '–' + fmtTime(endMs);
+  }
+  function fmtEstimated(est) {
+    if (Array.isArray(est) && est.length >= 2) {
+      var lo = Number(est[0]), hi = Number(est[1]);
+      if (!isFinite(lo) || !isFinite(hi)) return '';
+      if (hi < 0.1) return '<0.1%';
+      var step = hi < 10 ? 10 : 1;
+      var a = Math.floor(lo * step) / step;
+      var b = Math.ceil(hi * step) / step;
+      return '≈' + (a === b ? a : a + '–' + b) + '%';
+    }
+    if (est != null && isFinite(Number(est))) return '≈' + Number(est) + '%';
+    return '';
+  }
+
+  function renderWindow(w) {
+    var titleText = arguments[1];
+    var projects = Array.isArray(w && w.projects) ? w.projects : [];
+    var rep = w && w.reportRuns > 0 ? num(w.reportRuns) : 0;
+    var unexp = w && w.notSeen > 0 ? num(w.notSeen) : 0;
+    var projSum = projects.reduce(function (s, x) { return s + (x && x.attributed > 0 ? num(x.attributed) : 0); }, 0);
+    var denom = Math.max(num(w && w.deltaPct) || 0, projSum + rep + unexp, 1);
+    var move = Math.round(num(w && w.startPct)) + '% → ' + Math.round(num(w && w.endPct)) + '%';
+    var segs = '';
+    var legend = [];
+
+    projects.forEach(function (proj, idx) {
+      if (!proj) return;
+      var projName = proj.name || 'Other';
+      var isOther = projName === 'Other';
+      var color = isOther ? 'var(--other)' : 'var(--c' + (idx % SLOTS) + ')';
+      var attr = proj.attributed != null ? num(proj.attributed) : 0;
+      if (attr > 0) {
+        var width = Math.max(0, Math.min(100, attr / denom * 100)).toFixed(1);
+        segs += '<span class="pw-seg" style="width:' + width + '%;background:' + color + '" title="' + esc(projName + ': ' + attr + '%') + '"></span>';
+      }
+      var pctLabel = proj.attributed != null && proj.attributed !== 0
+        ? num(proj.attributed) + '%'
+        : (fmtEstimated(proj.estimated) || '0%');
+      var chats = proj.chats != null && isFinite(Number(proj.chats)) ? Math.max(0, Math.round(Number(proj.chats))) : 0;
+      var chatText = chats > 0 ? ' (' + chats + (chats === 1 ? ' chat' : ' chats') + ')' : '';
+      legend.push('<span class="pw-item"><i class="pw-dot" style="background:' + color + '"></i>' + esc(projName) + ' ' + esc(pctLabel) + esc(chatText) + '</span>');
+    });
+
+    if (rep > 0) {
+      var repWidth = Math.max(0, Math.min(100, rep / denom * 100)).toFixed(1);
+      segs += '<span class="pw-seg pw-report" style="width:' + repWidth + '%" title="' + esc('Report runs: ' + rep + '%') + '"></span>';
+      legend.push('<span class="pw-item"><i class="pw-dot pw-report"></i>Report runs ' + esc(rep) + '%</span>');
+    }
+
+    if (unexp > 0) {
+      var unexpWidth = Math.max(0, Math.min(100, unexp / denom * 100)).toFixed(1);
+      segs += '<span class="pw-seg pw-unexplained" style="width:' + unexpWidth + '%" title="' + esc('Not seen on this computer: ' + unexp + '%') + '"></span>';
+      legend.push('<span class="pw-item"><i class="pw-dot pw-unexplained"></i>Not seen on this computer ' + esc(unexp) + '%</span>');
+    }
+
+    return '<div class="pw-row">' +
+      '<div class="plan-head"><span>' + esc(titleText) + '</span><strong>' + esc(move) + '</strong></div>' +
+      '<div class="pw-bar" aria-hidden="true">' + segs + '</div>' +
+      (legend.length ? '<div class="pw-legend">' + legend.join('') + '</div>' : '') +
+      '</div>';
+  }
+
+  function planUsageCard(planUsage, now) {
+    if (!planUsage || !Array.isArray(planUsage.providers) || !planUsage.providers.length) return '';
+    var providers = planUsage.providers.filter(function (p) {
+      return p && (p.current || (Array.isArray(p.earlier) && p.earlier.length) || p.week);
+    });
+    if (!providers.length) return '';
+    var multi = providers.length > 1;
+
+    var body = providers.map(function (p) {
+      var out = '';
+      if (multi) out += '<div class="pw-provider">' + esc(p.label || p.provider) + '</div>';
+      if (p.current) {
+        var curResetMs = toMs(p.current.resetsAt);
+        var curTitle = curResetMs ? 'Current session · resets ' + fmtTime(curResetMs) : 'Current session';
+        out += renderWindow(p.current, curTitle, now);
+      }
+      if (Array.isArray(p.earlier) && p.earlier.length) {
+        out += '<details class="pw-earlier"><summary>Earlier (' + p.earlier.length + ')</summary>' +
+          p.earlier.map(function (w) { return renderWindow(w, fmtWindowSpan(w, now), now); }).join('') +
+          '</details>';
+      }
+      if (p.week) {
+        var wkResetMs = p.week.resetsAt ? toMs(p.week.resetsAt) : 0;
+        var wkReset = wkResetMs ? ' · resets ' + fmtDayTime(wkResetMs) : '';
+        out += '<div class="pw-week">This week · ' + Math.round(num(p.week.startPct)) + '% → ' + Math.round(num(p.week.endPct)) + '%' + esc(wkReset) + '</div>';
+      }
+      return '<div class="pw-group">' + out + '</div>';
+    }).join('');
+
+    return '<div class="scope" title="Claude and Codex limit usage in 5-hour windows (claude.ai calls this your current session). Chats are listed in the Sessions tab."><span class="dot"></span>5-hour limit · what used it</div>' +
+      '<div class="plan-panel plan-usage">' + body + '<div class="usenote">' + esc(USAGE_CAVEAT) + '</div></div>';
+  }
+
   // Plan gauges, burn rate and trend. They need only the live reading and its history, so the sidebar
   // draws them before the transcript scan behind the rest of the page has finished.
   function renderPlan(D) {
@@ -246,7 +376,7 @@
     };
     var control = hist.some(function (p) { return p.t >= now - 7 * 24 * HOUR && (p.sSource === 'control' || p.wSource === 'control'); });
     return planUsage(D.live || {}, hist, now) + scope('Trend', control ? 'Includes Claude Control' : 'Claude plan') + PLAN.map(block).join('') +
-      refreshNote(hist, now);
+      refreshNote(hist, now) + planUsageCard(D.planUsage, now);
   }
 
   // Both windows refilled early within the last day: the weekly was most likely refreshed.

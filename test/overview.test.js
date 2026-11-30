@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert');
-const { buildEntry, parseOverview, generateOverview } = require('../src/overview');
+const { buildEntry, buildDeepEntry, parseOverview, generateOverview } = require('../src/overview');
 
 const projects = [{ name: 'a', totalTokens: 100 }, { name: 'b', totalTokens: 50 }];
 const reports = { a: { summary: 's', examples: [{ task: 't', withoutAI: '~2 h', withAI: '~30 min' }], didntWork: [], nextMonth: ['n'] } };
@@ -75,4 +75,39 @@ test('overview and advice returned as two separate JSON objects are both kept', 
   assert.strictEqual(out.summary, 'Worked on the reporting engine.');
   assert.ok(out.advice, 'advice kept from the second object');
   assert.strictEqual(out.advice.strength.text, 'Gives clear constraints.');
+});
+
+test('buildEntry and buildDeepEntry include userContext from project notes when present', () => {
+  const entry = buildEntry({
+    user: 'sam',
+    month: '2026-11',
+    projects: [
+      { id: 'id-alpha', name: 'Alpha', totalTokens: 100, note: '  Core customer portal  ' },
+      { id: 'id-beta', name: 'Beta', totalTokens: 50, note: '   ' }
+    ],
+    reports: { 'id-alpha': reports.a, 'id-beta': reports.a }
+  });
+  const alphaRow = entry.projects.find((p) => p.name === 'Alpha');
+  const betaRow = entry.projects.find((p) => p.name === 'Beta');
+  assert.strictEqual(alphaRow.userContext, 'Core customer portal');
+  assert.ok(!('userContext' in betaRow));
+
+  const deep = buildDeepEntry({
+    user: 'sam',
+    month: '2026-11',
+    projects: [
+      { id: 'id-alpha', baseName: '2026-folder', name: 'Alpha', tokens: 120, prompts: 4, daily: { '2026-11-03': 120 }, report: reports.a },
+      { baseName: 'Beta', name: 'Beta', tokens: 60, prompts: 2, daily: { '2026-11-04': 60 }, report: reports.a }
+    ]
+  }, { notes: { 'id-alpha': '  Accounting workbench  ', Beta: '' } });
+  const deepAlpha = deep.projects.find((p) => p.name === 'Alpha');
+  const deepBeta = deep.projects.find((p) => p.name === 'Beta');
+  assert.strictEqual(deepAlpha.userContext, 'Accounting workbench');
+  assert.ok(!('userContext' in deepBeta));
+});
+
+test('generateOverview skill text includes the userContext rule', async () => {
+  let promptSeen = '';
+  await generateOverview({ entry: { projects: [] }, run: async ({ prompt }) => { promptSeen = prompt; return '{"summary":"s","goal":"g","achievement":"a"}'; } });
+  assert.match(promptSeen, /`userContext` is the person's own description/);
 });

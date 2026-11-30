@@ -208,3 +208,145 @@ test('the open-project switch works from the keyboard', () => {
   assert.deepStrictEqual(got, { openOnly: true });
   assert.ok(prevented);
 });
+
+test('Plan usage card renders 2 providers, current session, folded earlier windows, weekly summary, and hides when empty', () => {
+  const emptyBase = { live: null, history: hist, now: hist.at(-1).t };
+  assert.doesNotMatch(M.renderPlan(emptyBase), /5-hour limit · what used it/);
+  assert.doesNotMatch(M.renderPlan({ ...emptyBase, planUsage: { providers: [] } }), /5-hour limit · what used it/);
+  assert.doesNotMatch(M.renderPlan({
+    ...emptyBase,
+    planUsage: { providers: [{ provider: 'claude', label: 'Claude', current: null, earlier: [], week: null }] }
+  }), /5-hour limit · what used it/);
+
+  const now = new Date(2026, 10, 30, 12, 0).getTime(); // Mon 30 Nov 2026
+  const sec = (y, m, d, h, min) => Math.floor(new Date(y, m, d, h, min).getTime() / 1000);
+  const olderStart = new Date(2026, 10, 26, 10, 0);
+  const expectedOlderDay = olderStart.toLocaleDateString([], { weekday: 'short' }) + ' 26 ' + olderStart.toLocaleDateString([], { month: 'short' });
+  const weekReset = sec(2026, 11, 3, 9, 0);
+  const expectedWeekDay = new Date(weekReset * 1000).toLocaleDateString([], { weekday: 'short' });
+
+  const planUsage = {
+    providers: [
+      {
+        provider: 'claude',
+        label: 'Claude',
+        current: {
+          start: sec(2026, 10, 30, 9, 0),
+          resetsAt: sec(2026, 10, 30, 14, 0),
+          startPct: 12,
+          endPct: 47,
+          deltaPct: 35,
+          projects: [
+            { name: 'Alpha', chats: 3, attributed: 21, estimated: [18, 24] },
+            { name: '<Beta>', chats: 1, attributed: 0, estimated: [2, 4] },
+            { name: 'Other', chats: 2, attributed: 2, estimated: [1, 3] }
+          ],
+          reportRuns: 4,
+          notSeen: 8
+        },
+        earlier: [
+          {
+            start: sec(2026, 10, 30, 4, 0),
+            resetsAt: sec(2026, 10, 30, 9, 0),
+            startPct: 0,
+            endPct: 15,
+            deltaPct: 15,
+            projects: [{ name: '2026-folder', chats: 2, attributed: 15, estimated: [12, 18] }],
+            reportRuns: 0,
+            notSeen: 0
+          },
+          {
+            start: sec(2026, 10, 29, 18, 0),
+            resetsAt: sec(2026, 10, 29, 23, 0),
+            startPct: 5,
+            endPct: 20,
+            deltaPct: 15,
+            projects: [{ name: 'Alpha', chats: 1, attributed: 15, estimated: [12, 18] }],
+            reportRuns: null,
+            notSeen: null
+          },
+          {
+            start: sec(2026, 10, 26, 10, 0),
+            resetsAt: sec(2026, 10, 26, 15, 0),
+            startPct: 10,
+            endPct: 30,
+            deltaPct: 20,
+            projects: [{ name: 'Alpha', chats: 2, attributed: 20, estimated: [16, 22] }],
+            reportRuns: 0,
+            notSeen: 0
+          }
+        ],
+        week: { startPct: 23, endPct: 41, deltaPct: 18, resetsAt: weekReset }
+      },
+      {
+        provider: 'codex',
+        label: 'Codex',
+        current: {
+          start: sec(2026, 10, 30, 10, 0),
+          resetsAt: sec(2026, 10, 30, 15, 0),
+          startPct: 5,
+          endPct: 18,
+          deltaPct: 13,
+          projects: [{ name: '2026-folder', chats: 1, attributed: 13, estimated: [10, 15] }],
+          reportRuns: 0,
+          notSeen: 0
+        },
+        earlier: [],
+        week: null
+      }
+    ]
+  };
+
+  const html = M.render({ ...D, now, planUsage }, { openOnly: false });
+  assert.match(html, /<div class="scope" title="Claude and Codex limit usage in 5-hour windows \(claude\.ai calls this your current session\)\. Chats are listed in the Sessions tab\."><span class="dot"><\/span>5-hour limit · what used it<\/div>/);
+  assert.doesNotMatch(html, /12 recent/);
+  assert.match(html, /class="plan-panel plan-usage"/);
+  assert.match(html, /<div class="pw-provider">Claude<\/div>/);
+  assert.match(html, /<div class="pw-provider">Codex<\/div>/);
+  assert.match(html, /Current session · resets 14:00<\/span><strong>12% → 47%<\/strong>/);
+  assert.match(html, /class="pw-bar"[\s\S]*class="pw-seg"[^>]*title="Alpha: 21%"/);
+  assert.match(html, /background:var\(--other\)/);
+  assert.match(html, /class="pw-seg pw-report"[^>]*title="Report runs: 4%"/);
+  assert.match(html, /class="pw-seg pw-unexplained"[^>]*title="Not seen on this computer: 8%"/);
+  assert.match(html, /class="pw-legend"[\s\S]*Alpha 21% \(3 chats\)[\s\S]*&lt;Beta&gt; ≈2–4% \(1 chat\)[\s\S]*Other 2% \(2 chats\)[\s\S]*Report runs 4%[\s\S]*Not seen on this computer 8%/);
+  assert.match(html, /<details class="pw-earlier"><summary>Earlier \(3\)<\/summary>/);
+  assert.match(html, /Today 04:00–09:00/);
+  assert.match(html, /Yesterday 18:00–23:00/);
+  assert.ok(html.includes(expectedOlderDay + ' 10:00–15:00'));
+  assert.ok(html.includes('This week · 23% → 41% · resets ' + expectedWeekDay + ' 09:00'));
+  assert.match(html, /Plan % counts all use of your account, including claude\.ai and other devices\./);
+  assert.ok(!html.includes('<Beta>'), 'project names in Plan usage are escaped');
+  assert.doesNotMatch(html, /\son[a-z]+\s*=/i, 'no inline event handlers');
+  assert.doesNotMatch(html, /sess-1|sess-2/);
+});
+
+test('Plan usage card hides provider heading when only one provider has data and never shows bare session ids', () => {
+  const now = new Date(2026, 10, 30, 12, 0).getTime();
+  const sec = (y, m, d, h, min) => Math.floor(new Date(y, m, d, h, min).getTime() / 1000);
+  const single = {
+    providers: [
+      {
+        provider: 'claude',
+        label: 'Claude',
+        current: {
+          start: sec(2026, 10, 30, 9, 0),
+          resetsAt: sec(2026, 10, 30, 14, 0),
+          startPct: 2,
+          endPct: 10,
+          deltaPct: 8,
+          projects: [{ id: 'bare-session-id-999', name: 'Alpha', chats: 2, attributed: 8, estimated: [6, 10] }],
+          reportRuns: 0,
+          notSeen: 0
+        },
+        earlier: [],
+        week: null
+      },
+      { provider: 'codex', label: 'Codex', current: null, earlier: [], week: null }
+    ]
+  };
+  const html = M.renderPlan({ live: null, history: hist, now, planUsage: single });
+  assert.match(html, /5-hour limit · what used it/);
+  assert.doesNotMatch(html, /class="pw-provider"/);
+  assert.doesNotMatch(html, /bare-session-id-999/);
+  assert.match(html, /Alpha 8% \(2 chats\)/);
+});

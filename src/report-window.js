@@ -13,6 +13,16 @@ function readDateRange(value) {
     ? { from: value.from, to: value.to } : null;
 }
 
+function checkDateRange(value, today = dayKey(new Date())) {
+  const from = typeof value?.from === 'string' ? value.from.trim() : '';
+  const to = typeof value?.to === 'string' ? value.to.trim() : '';
+  if (!from || !to) return { error: 'Enter both dates.' };
+  if (!localDay(from) || !localDay(to)) return { error: 'Use a real date.' };
+  if (from > today || to > today) return { error: 'Choose today or an earlier date.' };
+  if (to < from) return { error: 'The end date must be on or after the start date.' };
+  return { range: { from, to } };
+}
+
 function reportBounds(month, range, cutoff = new Date()) {
   let from, end;
   if (range) {
@@ -36,4 +46,4 @@ function dateRangeLabel(range) {
   return from === to ? from : from + ' to ' + to;
 }
 
-module.exports = { localDay, readDateRange, reportBounds, dateRangeLabel };
+module.exports = { localDay, readDateRange, checkDateRange, reportBounds, dateRangeLabel };

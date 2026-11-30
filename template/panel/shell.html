@@ -116,7 +116,12 @@ html, body { margin: 0; padding: 0; font-family: var(--vscode-font-family); font
 .saved-report:hover { background: var(--row-hover); }
 .saved-report .report-open { appearance: none; display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1; padding: 5px 0 5px 14px; border: 0; background: transparent; color: var(--accent); font: inherit; text-align: left; cursor: pointer; }
 .saved-report .report-open .l { font-weight: 550; }
-.saved-report .report-manage { flex: 0 0 auto; padding: 0; font: 16px/1 var(--vscode-font-family); }
+.row.saved-report { flex-direction: column; align-items: stretch; gap: 0; padding: 0 7px 5px 0; }
+.saved-report .report-open { width: 100%; }
+.report-row-actions { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 0 2px 37px; }
+.report-row-actions button { appearance: none; border: 1px solid var(--hair); background: transparent; color: var(--mute); font: 10.5px var(--vscode-font-family); padding: 2px 9px; border-radius: 5px; cursor: pointer; }
+.report-row-actions button:hover { color: var(--accent); border-color: var(--accent-dim); background: var(--accent-soft); }
+.report-row-actions button.danger:hover { color: var(--danger-text); border-color: color-mix(in srgb, var(--danger) 45%, transparent); background: color-mix(in srgb, var(--danger) 10%, transparent); }
 .cp-bar { height: 3px; margin: 2px 14px 6px; background: var(--hair); border-radius: 2px; overflow: hidden; }
 .cp-bar span { display: block; height: 100%; background: var(--accent); transition: width .3s ease; }
 .progress { margin: 10px 14px 4px; border: 1px solid var(--hair); border-radius: 7px; }
@@ -189,6 +194,22 @@ html, body { margin: 0; padding: 0; font-family: var(--vscode-font-family); font
 .cloud-roles .seg button { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .cloud-effort { flex-wrap: wrap; }
 .row .body .l .badge { margin-left: 5px; vertical-align: 1px; font-size: 8.5px; padding: 1px 6px; }
+.range-panel { margin: 4px 11px 8px 14px; padding: 8px 9px; border: 1px solid var(--hair); border-radius: 7px; background: var(--panel); display: flex; flex-direction: column; gap: 7px; }
+.range-presets { display: flex; flex-wrap: wrap; gap: 4px; }
+.range-presets button { appearance: none; background: transparent; border: 1px solid var(--hair); color: var(--mute); cursor: pointer; border-radius: 5px; padding: 3px 7px; font: 10px var(--mono); }
+.range-presets button:hover, .range-presets button.on { color: var(--accent); border-color: var(--accent-dim); background: var(--accent-soft); }
+.range-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.range-field { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.range-field label { font-family: var(--mono); font-size: 9.5px; letter-spacing: .06em; color: var(--mute2); text-transform: uppercase; }
+.range-error { font-size: 11px; color: var(--danger-text); line-height: 1.35; }
+.range-error:empty { display: none; }
+.range-actions { display: flex; gap: 6px; align-items: center; }
+.btn:disabled { opacity: .4; pointer-events: none; }
+.usage-summary { border-top: 1px solid var(--hair); padding: 6px 8px; display: flex; flex-direction: column; gap: 5px; }
+.usage-summary-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+.usage-line { font-family: var(--mono); font-size: 10px; color: var(--mute); line-height: 1.4; flex: 1 1 140px; min-width: 0; }
+.usage-detail { border-top: 1px solid var(--hair-soft); padding-top: 5px; font-family: var(--mono); font-size: 9.5px; color: var(--mute2); line-height: 1.45; display: flex; flex-direction: column; gap: 3px; }
+.sess-chip { display: inline-block; margin-top: 2px; font-family: var(--mono); font-size: 9.5px; color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 /*__METRICS_CSS__*/
 .row .state { width: auto; min-width: 24px; }
 </style>
@@ -212,9 +233,107 @@ html, body { margin: 0; padding: 0; font-family: var(--vscode-font-family); font
   S.cloudChange = 0;
   S.cloudChanging = false;
   S.phases = [];
+  S.range = null;
+  S.deferredRender = false;
+  S.usageDetailsOpen = false;
   var app = document.getElementById('app');
   var splash = function (text) { return '<div class="splash"><svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><rect class="b b1" x="10" y="32" width="12" height="22" rx="4"/><rect class="b b2" x="26" y="20" width="12" height="34" rx="4"/><rect class="b b3" x="42" y="8" width="12" height="46" rx="4"/></svg><div class="sp-t">Claude Report</div><div class="sp-s">AI activity and reports</div><div class="sp-bar"><span></span></div><div class="sp-m">' + esc(text) + '</div></div>'; };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+  function kfmt(n) {
+    var v = Number(n);
+    if (!isFinite(v) || v < 0) v = 0;
+    if (v >= 1e9) return (v / 1e9).toFixed(1).replace(/\.0$/, '') + 'B';
+    if (v >= 1e6) return (v / 1e6).toFixed(1).replace(/\.0$/, '') + 'M';
+    if (v >= 1e3) return (v / 1e3).toFixed(1).replace(/\.0$/, '') + 'k';
+    return String(Math.round(v));
+  }
+  function shortModel(model) {
+    var raw = String(model || '').trim();
+    var s = raw.toLowerCase();
+    if (s.indexOf('haiku') >= 0) return 'Haiku';
+    if (s.indexOf('sonnet') >= 0) return 'Sonnet';
+    if (s.indexOf('opus') >= 0) return 'Opus';
+    return raw.replace(/^claude-/, '');
+  }
+  function fmtRange(pair) {
+    if (!Array.isArray(pair) || pair.length < 2) return '';
+    var lo = Number(pair[0]), hi = Number(pair[1]);
+    if (!isFinite(lo) || !isFinite(hi)) return '';
+    if (hi < 0.1) return '<0.1%';
+    var step = hi < 10 ? 10 : 1;
+    var a = Math.floor(lo * step) / step;
+    var b = Math.ceil(hi * step) / step;
+    return a === b ? a + '%' : a + '–' + b + '%';
+  }
+  function sessionChip(su) {
+    if (!su || !su.tokens) return '';
+    var models = Array.isArray(su.models) ? su.models : [];
+    var top = models[0] && models[0].model ? shortModel(models[0].model) : '';
+    var share = '';
+    if (su.confidence === 'measured' && su.fiveHour && su.fiveHour.attributed != null) {
+      share = su.fiveHour.attributed + '% 5h';
+    } else if (su.fiveHour && su.fiveHour.estimated) {
+      var r = fmtRange(su.fiveHour.estimated);
+      if (r) share = (r.charAt(0) === '<' ? r : '≈' + r) + ' 5h';
+    }
+    var label = [kfmt(su.tokens), top, share].filter(Boolean).join(' · ');
+    var tipLines = models.map(function (m) {
+      return shortModel(m.model || 'model') + ': in ' + kfmt(m.input || 0) +
+        ', out ' + kfmt(m.output || 0) +
+        ', cache read ' + kfmt(m.cacheRead || 0) +
+        ', cache write ' + kfmt(m.cacheCreate || 0);
+    });
+    if (su.fiveHour) {
+      if (su.fiveHour.attributed != null) tipLines.push('5-hour measured: ' + su.fiveHour.attributed + '%');
+      if (su.fiveHour.estimated) {
+        var e5 = fmtRange(su.fiveHour.estimated);
+        if (e5) tipLines.push('5-hour estimated: ' + (e5.charAt(0) === '<' ? e5 : '≈' + e5));
+      }
+    }
+    if (su.sevenDay) {
+      if (su.sevenDay.attributed != null) tipLines.push('Weekly measured: ' + su.sevenDay.attributed + '%');
+      if (su.sevenDay.estimated) {
+        var e7 = fmtRange(su.sevenDay.estimated);
+        if (e7) tipLines.push('Weekly estimated: ' + (e7.charAt(0) === '<' ? e7 : '≈' + e7));
+      }
+    }
+    return '<span class="sess-chip" title="' + esc(tipLines.join('\n')) + '">' + esc(label) + '</span>';
+  }
+  function pad2(n) { return n < 10 ? '0' + n : '' + n; }
+  function dayKey(date) { return date.getFullYear() + '-' + pad2(date.getMonth() + 1) + '-' + pad2(date.getDate()); }
+  function localDay(value) {
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+    var date = new Date(value + 'T00:00:00');
+    return isFinite(date.getTime()) && dayKey(date) === value ? date : null;
+  }
+  function checkRange(from, to) {
+    var today = dayKey(new Date());
+    var f = typeof from === 'string' ? from.trim() : '';
+    var t = typeof to === 'string' ? to.trim() : '';
+    if (!f || !t) return { error: 'Enter both dates.' };
+    if (!localDay(f) || !localDay(t)) return { error: 'Use a real date.' };
+    if (f > today || t > today) return { error: 'Choose today or an earlier date.' };
+    if (t < f) return { error: 'The end date must be on or after the start date.' };
+    return { range: { from: f, to: t } };
+  }
+  function rangePreset(kind) {
+    var now = new Date();
+    var today = dayKey(now);
+    if (kind === '7d' || kind === '30d') {
+      var start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (kind === '7d' ? 6 : 29));
+      return { from: dayKey(start), to: today };
+    }
+    if (kind === 'lastMonth') {
+      var first = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+      var last = new Date(now.getFullYear(), now.getMonth(), 0);
+      return { from: dayKey(first), to: dayKey(last) };
+    }
+    return null;
+  }
+  function isRangeInputFocused() {
+    var active = typeof document !== 'undefined' && document.activeElement;
+    return !!(active && (active.id === 'range-from' || active.id === 'range-to'));
+  }
   var I = {
     sessions: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M3 4h10M3 8h10M3 12h6"/></svg>',
     metrics: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M3 13V8M8 13V3M13 13V6"/></svg>',
@@ -231,7 +350,9 @@ html, body { margin: 0; padding: 0; font-family: var(--vscode-font-family); font
   // A section heading that folds its section: the whole heading is the target, the inner button
   // gives keyboard focus and the expanded state. Links and buttons in `extra` keep their own actions.
   var CHEV = '<svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>';
-  var shut = function (key) { return !!S.closed[key]; };
+  // Sections folded until the person opens them; the header still shows the current choice.
+  var CLOSED_BY_DEFAULT = { 'r-model': true };
+  var shut = function (key) { return Object.prototype.hasOwnProperty.call(S.closed, key) ? !!S.closed[key] : !!CLOSED_BY_DEFAULT[key]; };
   function head(key, label, extra, cls) {
     var open = !shut(key);
     return '<div class="cp-scope click' + (cls ? ' ' + cls : '') + (open ? '' : ' closed') + '" data-fold="' + esc(key) + '">' +
@@ -287,14 +408,15 @@ html, body { margin: 0; padding: 0; font-family: var(--vscode-font-family); font
     if (!d.metrics) {
       var rest = d.error ? '<div class="cp-note">' + esc(d.error) + '</div>' : '<div class="spark-empty">Reading 30 days of usage…</div>';
       if (!planTab) return d.error ? rest : splash('Reading 30 days of usage…');
-      return lead + window.ClaudeReportMetrics.renderPlan({ live: d.live, history: d.planHistory }) + rest;
+      return lead + window.ClaudeReportMetrics.renderPlan({ live: d.live, history: d.planHistory, planUsage: d.planUsage }) + rest;
     }
     var metrics = source ? source.metrics : d.metrics;
     var plan = planTab && metrics.showUsageTrend !== false;
     return lead + window.ClaudeReportMetrics.render(Object.assign({}, metrics, {
       showUsageTrend: plan,
       live: d.live || metrics.live,
-      history: d.planHistory || metrics.history
+      history: d.planHistory || metrics.history,
+      planUsage: d.planUsage
     }), { openOnly: S.openOnly, more: S.more });
   }
 
@@ -314,7 +436,9 @@ html, body { margin: 0; padding: 0; font-family: var(--vscode-font-family); font
       h += head(key, g, '<span class="path">' + rows.length + '</span>');
       if (shut(key)) return;
       h += fold(key, rows.map(function (x) {
-        return '<div class="row click" data-sid="' + esc(x.id) + '" data-cwd="' + esc(x.cwd || '') + '" title="' + esc(x.title) + '"><span class="led ' + (x.active ? (x.status === 'busy' ? 'run' : 'on') : '') + '"></span><div class="body"><div class="l">' + esc(x.title) + '</div><div class="d">' + esc(x.project || '') + '</div></div><span class="state">' + esc(x.age) + '</span></div>';
+        var su = d.sessionUsage && d.sessionUsage[x.id];
+        var chip = sessionChip(su);
+        return '<div class="row click" data-sid="' + esc(x.id) + '" data-cwd="' + esc(x.cwd || '') + '" title="' + esc(x.title) + '"><span class="led ' + (x.active ? (x.status === 'busy' ? 'run' : 'on') : '') + '"></span><div class="body"><div class="l">' + esc(x.title) + '</div><div class="d">' + esc(x.project || '') + '</div>' + chip + '</div><span class="state">' + esc(x.age) + '</span></div>';
       }), 8);
     });
     return h;
@@ -357,7 +481,22 @@ html, body { margin: 0; padding: 0; font-family: var(--vscode-font-family); font
       h += '<button type="button" class="btn sm" data-act="open"' + ref + '>Open report</button>';
       if (result.partial) h += '<button type="button" class="btn sm" data-act="retryFailed"' + ref + '>Retry failed</button>';
     }
-    h += '</div><div id="report-progress-body" class="progress-body"' + (S.progressOpen ? '' : ' hidden') + '>';
+    h += '</div>';
+    if (!S.running && result && result.usage && result.usage.line) {
+      var u = result.usage;
+      var detailLines = Array.isArray(u.detail) ? u.detail.slice() : [];
+      if (u.caveat && detailLines.indexOf(u.caveat) === -1) detailLines.push(u.caveat);
+      h += '<div class="usage-summary"><div class="usage-summary-row"><span class="usage-line">' + esc(u.line) + '</span>' +
+        (detailLines.length ? '<button type="button" id="usage-details-toggle" class="btn sm" data-act="toggleUsageDetails" aria-expanded="' + !!S.usageDetailsOpen + '">' + (S.usageDetailsOpen ? 'Hide details' : 'Details') + '</button>' : '') +
+        '</div>';
+      if (S.usageDetailsOpen && detailLines.length) {
+        h += '<div class="usage-detail">' + detailLines.map(function (line) {
+          return '<div class="usage-detail-line">' + esc(line) + '</div>';
+        }).join('') + '</div>';
+      }
+      h += '</div>';
+    }
+    h += '<div id="report-progress-body" class="progress-body"' + (S.progressOpen ? '' : ' hidden') + '>';
     if (!S.progressOpen) return h + '</div></section>';
     h += '<div class="progress-tools"><div class="seg" role="group" aria-label="Progress view">' +
       ['list', 'flow'].map(function (view) {
@@ -526,11 +665,36 @@ html, body { margin: 0; padding: 0; font-family: var(--vscode-font-family); font
     h += optionButtons('depth', 'Report depth', ['quick', 'deep'], ex.depth || 'quick');
     if (ex.depth === 'deep') h += optionButtons('deepEffort', 'Deep review depth', ['low', 'medium', 'high'], ex.deepEffort || 'medium');
     h += sw('estimateTime', 'AI time estimates', 'compare example times with and without AI');
+    var customOn = !!(ex.dateRange || (S.range && S.range.open));
     h += '<div class="row"><div class="body"><div class="l">Date range</div>' +
-      (ex.dateRange ? '<div class="d">' + esc(d.monthLabel) + '</div>' : '') + '</div>' +
+      '<div class="d">' + esc(d.monthLabel || '') + '</div></div>' +
       '<span class="seg" role="group" aria-label="Date range"><button type="button" data-act="reportRange" data-mode-value="month" class="' +
-      (ex.dateRange ? '' : 'on') + '" aria-pressed="' + !ex.dateRange + '">This month</button><button type="button" data-act="reportRange" data-mode-value="custom" class="' +
-      (ex.dateRange ? 'on' : '') + '" aria-pressed="' + !!ex.dateRange + '">Custom…</button></span></div>';
+      (customOn ? '' : 'on') + '" aria-pressed="' + !customOn + '">This month</button><button type="button" data-act="reportRange" data-mode-value="custom" class="' +
+      (customOn ? 'on' : '') + '" aria-pressed="' + customOn + '">Custom…</button></span></div>';
+    if (S.range && S.range.open) {
+      var todayKey = dayKey(new Date());
+      var rangeCheck = checkRange(S.range.from, S.range.to);
+      var rangeErr = S.range.error || (rangeCheck && rangeCheck.error) || '';
+      var applyDisabled = !!(S.range.pending || (rangeCheck && rangeCheck.error));
+      var presets = [['7d', 'Last 7 days'], ['30d', 'Last 30 days'], ['lastMonth', 'Last month']];
+      h += '<div class="range-panel" id="range-panel">' +
+        '<div class="range-presets" role="group" aria-label="Date range presets">' +
+        presets.map(function (pr) {
+          var pv = rangePreset(pr[0]);
+          var active = pv && pv.from === S.range.from && pv.to === S.range.to;
+          return '<button type="button" id="range-preset-' + pr[0] + '" data-range-preset="' + pr[0] + '"' + (active ? ' class="on"' : '') + '>' + pr[1] + '</button>';
+        }).join('') +
+        '</div>' +
+        '<div class="range-fields">' +
+        '<div class="range-field"><label for="range-from">From</label><input type="date" id="range-from" class="cp-in" value="' + esc(S.range.from) + '" max="' + esc(todayKey) + '"></div>' +
+        '<div class="range-field"><label for="range-to">To</label><input type="date" id="range-to" class="cp-in" value="' + esc(S.range.to) + '" min="' + esc(S.range.from) + '" max="' + esc(todayKey) + '"></div>' +
+        '</div>' +
+        '<div id="range-error" class="range-error" role="alert">' + esc(rangeErr) + '</div>' +
+        '<div class="range-actions">' +
+        '<button type="button" id="report-range-apply" class="btn sm pri" data-act="rangeApply"' + (applyDisabled ? ' disabled' : '') + '>Apply</button>' +
+        '<button type="button" id="report-range-cancel" class="btn sm" data-act="rangeCancel">Cancel</button>' +
+        '</div></div>';
+    }
     h += '<div class="row"><div class="body"><div class="l">Format</div><div class="d">PDF needs Edge or Chrome</div></div><span class="seg"><a data-fmt="html" class="' + (ex.format !== 'pdf' ? 'on' : '') + '">HTML</a><a data-fmt="pdf" class="' + (ex.format === 'pdf' ? 'on' : '') + '">PDF</a></span></div>';
     h += sw('save', 'Save a copy', esc(ex.folderLabel || 'Downloads') + ' · <span class="cp-links"><a data-act="pickFolder">change</a></span>');
     if (!outputOpen) h = h.slice(0, outStart);
@@ -568,8 +732,14 @@ html, body { margin: 0; padding: 0; font-family: var(--vscode-font-family); font
         var date = r.run ? r.run.slice(0, 19).replace(/ (\d{2})-(\d{2})-(\d{2})/, ' $1:$2:$3') : '';
         var label = r.label || r.month;
         var details = [r.depth, r.projects + (r.projects === 1 ? ' project' : ' projects'), r.partial ? 'partial' : '', r.revision || r.parentRun ? 'revision' : '', reportDuration(r.durationMs), date].filter(Boolean).join(' · ');
-        return '<div class="row saved-report"><button type="button" class="report-open" data-act="open"' + ref + ' title="' + esc(details) + '">' + I.go + '<span class="body"><span class="l">' + esc(label) + '</span><span class="d">' + esc(details) + '</span></span></button>' +
-          '<button type="button" class="iconbtn report-manage" data-act="manage"' + ref + ' title="Manage report" aria-label="' + esc('Manage ' + label + (date ? ', ' + date : '')) + '">⋯</button></div>';
+        var tip = [details, r.usageLine].filter(Boolean).join(' · ');
+        return '<div class="row saved-report"><button type="button" class="report-open" data-act="open"' + ref + ' title="' + esc(tip) + '">' + I.go + '<span class="body"><span class="l">' + esc(label) + '</span><span class="d">' + esc(details) + '</span></span></button>' +
+          '<div class="report-row-actions">' +
+          '<button type="button" data-act="editReport"' + ref + ' title="Edit this report in place" aria-label="' + esc('Edit ' + label + (date ? ', ' + date : '')) + '">Edit</button>' +
+          '<button type="button" data-act="export"' + ref + ' title="Export this report as HTML or PDF" aria-label="' + esc('Export ' + label + (date ? ', ' + date : '')) + '">Export</button>' +
+          '<button type="button" class="danger" data-act="removeReport"' + ref + ' title="Move this saved report to Trash" aria-label="' + esc('Remove ' + label + (date ? ', ' + date : '')) + '">Remove</button>' +
+          '<button type="button" class="report-manage" data-act="manage"' + ref + ' title="Enhance, Deep review, compare, runtime log, hide" aria-label="' + esc('More actions for ' + label + (date ? ', ' + date : '')) + '">More</button>' +
+          '</div></div>';
       }));
     }
     h += '<div class="cp-note">Report sources can include Claude Code, Codex, Antigravity and Cursor. Local runs on this computer. Cloud sends redacted prompts through your chosen connected subscription.</div>';
@@ -686,6 +856,11 @@ html, body { margin: 0; padding: 0; font-family: var(--vscode-font-family); font
       if (S.d) setTimeout(render, holdUntil - Date.now() + 20);
       return;
     }
+    if (isRangeInputFocused()) {
+      S.deferredRender = true;
+      return;
+    }
+    S.deferredRender = false;
     requestEstimate();
     var page = S.tab === 'report' ? reportPage() : S.tab === 'connect' ? connectPage() : S.tab === 'metrics' ? metricsPage() : sessionsPage();
     var markup = '<div class="top"><div class="hdr">' + I.mark + '<div class="title"><b>Claude Report</b><span>' + esc((S.d && S.d.version) || '') + '</span></div><div class="spacer"></div>' +
@@ -703,7 +878,7 @@ html, body { margin: 0; padding: 0; font-family: var(--vscode-font-family); font
       var list = app.querySelector('[data-list="' + key + '"] .hrows-list');
       if (list) list.scrollTop = scrolls[key];
     });
-    if (focused && (/^(?:progress-(toggle|list|flow|cancel)|report-option-\w+(?:-\w+)?)$/.test(focused) || focused.startsWith('cloud-control-'))) {
+    if (focused && (/^(?:progress-(toggle|list|flow|cancel)|usage-details-toggle|report-option-\w+(?:-\w+)?|range-[\w-]+|report-range-\w+)$/.test(focused) || focused.startsWith('cloud-control-'))) {
       var replacement = document.getElementById(focused);
       replacement?.focus?.();
     }
@@ -758,10 +933,23 @@ html, body { margin: 0; padding: 0; font-family: var(--vscode-font-family); font
       render();
       return;
     }
-    var t = e.target.closest('[data-tab],[data-act],[data-proj],[data-opt],[data-fmt],[data-sid],[data-eng],[data-lm],[data-mode],[data-source],[data-thinking],[data-fold],[data-key],[data-cloud-provider],[data-cloud-role],[data-cloud-model],[data-cloud-effort],[data-cloud-signin],[data-cloud-switch]');
+    var t = e.target.closest('[data-tab],[data-act],[data-proj],[data-opt],[data-fmt],[data-sid],[data-eng],[data-lm],[data-mode],[data-source],[data-thinking],[data-fold],[data-key],[data-cloud-provider],[data-cloud-role],[data-cloud-model],[data-cloud-effort],[data-cloud-signin],[data-cloud-switch],[data-range-preset]');
     if (!t || !t.dataset) return;
+    if (t.dataset.rangePreset) {
+      var preset = rangePreset(t.dataset.rangePreset);
+      if (preset) {
+        if (!S.range) S.range = { open: true, from: '', to: '', pending: false, error: '' };
+        S.range.open = true;
+        S.range.from = preset.from;
+        S.range.to = preset.to;
+        S.range.pending = false;
+        S.range.error = '';
+        render();
+      }
+      return;
+    }
     if (t.dataset.tab) { S.tab = t.dataset.tab; if (S.tab === 'connect' && (((S.d && S.d.localPrefs) || {}).enabled || (S.local && S.local.enabled))) { pending(); post({ cmd: 'localScan' }); } else { persist(); render(); } persist(); return; }
-    if (t.dataset.fold) { S.closed[t.dataset.fold] = !S.closed[t.dataset.fold]; persist(); render(); return; }
+    if (t.dataset.fold) { S.closed[t.dataset.fold] = !shut(t.dataset.fold); persist(); render(); return; }
     if (t.dataset.key) { S.more[t.dataset.key] = !S.more[t.dataset.key]; persist(); render(); return; }
     if (t.dataset.source) { S.metricSource = t.dataset.source; persist(); render(); return; }
     if (t.dataset.cloudProvider) { pickCloudProvider(t.dataset.cloudProvider); return; }
@@ -816,8 +1004,43 @@ html, body { margin: 0; padding: 0; font-family: var(--vscode-font-family); font
     if (a === 'refresh') { S.spin = true; render(); post({ cmd: 'refresh' }); setTimeout(function () { S.spin = false; }, 700); }
     else if (a === 'all' || a === 'none') { ((S.d && S.d.reportProjects) || []).forEach(function (p) { S.sel[projectId(p)] = a === 'all'; }); persist(); render(); }
     else if (a === 'create') post({ cmd: 'create', projects: chosen() });
-    else if (a === 'reportRange') post({ cmd: 'reportRange', mode: t.dataset.modeValue });
+    else if (a === 'reportRange') {
+      if (t.dataset.modeValue === 'custom') {
+        if (!S.range || !S.range.open) {
+          var exRange = S.d && S.d.export && S.d.export.dateRange;
+          var todayKey = dayKey(new Date());
+          S.range = {
+            open: true,
+            from: exRange && exRange.from ? exRange.from : todayKey.slice(0, 7) + '-01',
+            to: exRange && exRange.to ? exRange.to : todayKey,
+            pending: false,
+            error: ''
+          };
+          render();
+        }
+      } else {
+        S.range = null;
+        post({ cmd: 'reportRange', mode: 'month' });
+        render();
+      }
+    }
+    else if (a === 'rangeApply') {
+      if (!S.range || S.range.pending) return;
+      var check = checkRange(S.range.from, S.range.to);
+      if (check.error) {
+        S.range.error = check.error;
+        S.range.pending = false;
+        render();
+        return;
+      }
+      S.range.error = '';
+      S.range.pending = true;
+      render();
+      post({ cmd: 'reportRange', mode: 'custom', from: check.range.from, to: check.range.to });
+    }
+    else if (a === 'rangeCancel') { S.range = null; render(); }
     else if (a === 'toggleProgress') { S.progressOpen = !S.progressOpen; render(); }
+    else if (a === 'toggleUsageDetails') { S.usageDetailsOpen = !S.usageDetailsOpen; render(); }
     else if (a === 'progressView') { S.progressView = t.dataset.view === 'flow' ? 'flow' : 'list'; persist(); render(); }
     else if (a === 'cancelReport' || a === 'archivedReports') post({ cmd: a });
     else if (a === 'dropChain') post({ cmd: 'dropChain' });
@@ -828,7 +1051,7 @@ html, body { margin: 0; padding: 0; font-family: var(--vscode-font-family); font
     else if (a === 'openEngine') { S.local = Object.assign({}, S.local, { checking: true }); render(); post({ cmd: 'openEngine' }); }
     else if (a === 'pickFolder') post({ cmd: 'pickFolder' });
     else if (a === 'test') { S.test = null; post({ cmd: 'test' }); }
-    else if (a === 'open' || a === 'manage' || a === 'retryFailed') post(Object.assign({ cmd: a, month: t.dataset.month }, t.dataset.run ? { run: t.dataset.run } : {}));
+    else if (a === 'open' || a === 'manage' || a === 'retryFailed' || a === 'editReport' || a === 'export' || a === 'removeReport') post(Object.assign({ cmd: a, month: t.dataset.month }, t.dataset.run ? { run: t.dataset.run } : {}));
     else if (a === 'connect') post({ cmd: 'connect' });
     else if (a === 'disconnect') post({ cmd: 'disconnect' });
   });
@@ -838,11 +1061,45 @@ html, body { margin: 0; padding: 0; font-family: var(--vscode-font-family); font
     if (el && el.dataset && el.dataset.optInput) post({ cmd: 'opt', key: el.dataset.optInput, value: el.value });
   });
 
+  app.addEventListener('input', function (e) {
+    var el = e && e.target;
+    if (!el || (el.id !== 'range-from' && el.id !== 'range-to') || !S.range) return;
+    if (el.id === 'range-from') S.range.from = el.value || '';
+    else S.range.to = el.value || '';
+    S.range.error = '';
+    var check = checkRange(S.range.from, S.range.to);
+    var errEl = document.getElementById('range-error');
+    if (errEl) errEl.textContent = check.error || '';
+    var applyEl = document.getElementById('report-range-apply');
+    if (applyEl) applyEl.disabled = !!(S.range.pending || check.error);
+    var toEl = document.getElementById('range-to');
+    if (toEl) toEl.min = S.range.from || '';
+  });
+
+  app.addEventListener('focusout', function (e) {
+    if (!S.deferredRender) return;
+    var next = e && e.relatedTarget;
+    if (isRangeInputFocused() || (next && (next.id === 'range-from' || next.id === 'range-to'))) return;
+    S.deferredRender = false;
+    render();
+  });
+
   window.addEventListener('message', function (e) {
     var m = e.data || {};
     if (m.type === 'state') {
       S.d = m.d;
+      var incomingRange = m.d && m.d.export && m.d.export.dateRange;
+      if (S.range && S.range.open && incomingRange && incomingRange.from === S.range.from && incomingRange.to === S.range.to) {
+        S.range = null;
+      }
       render();
+    }
+    else if (m.type === 'rangeError') {
+      if (S.range) {
+        S.range.pending = false;
+        S.range.error = m.text || '';
+        render();
+      }
     }
     else if (m.type === 'local') { S.local = m.d; render(); }
     else if (m.type === 'cloud') {
@@ -859,7 +1116,7 @@ html, body { margin: 0; padding: 0; font-family: var(--vscode-font-family); font
     else if (m.type === 'test') { S.test = { ok: m.ok, lines: m.lines || [] }; render(); }
     else if (m.type === 'tab') { S.tab = m.tab; persist(); render(); }
     else if (m.type === 'runStart') {
-      S.items = []; S.phases = []; S.result = null; S.stage = ''; S.stageText = ''; S.running = true; S.progressOpen = true;
+      S.items = []; S.phases = []; S.result = null; S.stage = ''; S.stageText = ''; S.running = true; S.progressOpen = true; S.usageDetailsOpen = false;
       render();
     } else if (m.type === 'progress') {
       var it = S.items.filter(function (x) { return x.project === m.project; })[0];

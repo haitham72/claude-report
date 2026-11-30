@@ -5,6 +5,7 @@ node_modules/
 
 # Your own usage data: transcripts-derived numbers, prompts and reports. Never commit these.
 out/
+/Report_*.html
 
 # Built from your real data by design/build-preview.js
 design/panel-preview.html
