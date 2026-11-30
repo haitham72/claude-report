@@ -13,7 +13,7 @@ const hookCommand = (hookPath, nodePath = 'node') =>
 
 // Ours by folder name, or by the runtime layout itself so a custom CLAUDE_REPORT_HOME still counts.
 const isOurs = (sl) => !!(sl && typeof sl.command === 'string' && sl.command.includes('hook.js')
-  && (/ide-companio|claude-report/.test(sl.command) || /[\\/]runtime[\\/](\d+\.\d+\.\d+[\\/])?bin[\\/]hook\.js/.test(sl.command)));
+  && (/ide-companio|claude-report/.test(sl.command) || /[\\/]runtime[\\/](\d+\.\d+\.\d+(?:-local\.[1-9]\d*)?[\\/])?bin[\\/]hook\.js/.test(sl.command)));
 
 // The hook script a statusLine command runs: the last quoted (or bare) path ending in hook.js.
 function hookPathOf(command) {
@@ -26,10 +26,12 @@ function hookPathOf(command) {
 // overwrite a file another editor (or a running Claude Code status line) has open. Unversioned and
 // ide-companio paths count as 0.0.0, so any versioned build moves them forward.
 function runtimeVersionOf(p) {
-  const m = typeof p === 'string' && p.replace(/\\/g, '/').match(/\/runtime\/(\d+)\.(\d+)\.(\d+)\/bin\/hook\.js$/);
-  return m ? [+m[1], +m[2], +m[3]] : [0, 0, 0];
+  const m = typeof p === 'string' && p.replace(/\\/g, '/').match(/\/runtime\/(\d+)\.(\d+)\.(\d+)(?:-local\.([1-9]\d*))?\/bin\/hook\.js$/);
+  if (!m) return [0, 0, 0];
+  return m[4] ? [+m[1], +m[2], +m[3], +m[4]] : [+m[1], +m[2], +m[3]];
 }
-const cmpVersion = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+const cmpVersion = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2] || ((a[3] ?? Infinity) - (b[3] ?? Infinity)) || 0;
+const VERSION = /^\d+\.\d+\.\d+(?:-local\.[1-9]\d*)?$/;
 
 function planInstall(settings, hookPath, nodePath, { exists = fs.existsSync } = {}) {
   const sl = settings && settings.statusLine;
@@ -86,7 +88,7 @@ const writeSettings = (p, s) => {
 // holding identical files is left alone, and changed files are written beside the
 // target and renamed in, so a status line mid-run never reads half a file.
 function installRuntime(extensionPath, destDir = DEFAULT_DIR, version = require(path.join(extensionPath, 'package.json')).version) {
-  if (!/^\d+\.\d+\.\d+$/.test(String(version))) throw new Error(`bad runtime version: ${version}`);
+  if (!VERSION.test(String(version))) throw new Error(`bad runtime version: ${version}`);
   const root = path.join(destDir, 'runtime', String(version));
   for (const [dir, name] of [['bin', 'hook.js'], ['src', 'live.js'], ['src', 'statusbar.js']]) {
     const to = path.join(root, dir, name);
@@ -162,7 +164,7 @@ function pruneRuntimes(destDir, keep = []) {
   try { names = fs.readdirSync(root); } catch { return removed; }
   for (const name of names) {
     const dir = path.join(root, name);
-    const versioned = /^\d+\.\d+\.\d+$/.test(name);
+    const versioned = VERSION.test(name);
     if (!versioned && name !== 'bin' && name !== 'src') continue;
     if (kept.some((p) => fold(p).startsWith(fold(dir + path.sep)))) continue;
     if (versioned && !(floor[0] !== Infinity && cmpVersion(runtimeVersionOf(path.join(dir, 'bin', 'hook.js')), floor) < 0)) continue;
