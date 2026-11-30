@@ -82,8 +82,10 @@ test('claude: hidden records are excluded and human queued prompts are filtered,
   fs.writeFileSync(path.join(dir, 'sample.jsonl'), jl(
     user(0, 'compaction text', { isCompactSummary: true }),
     user(1, 'transcript-only text', { isVisibleInTranscriptOnly: true }),
+    rec(2, { type: 'assistant', message: { content: [{ type: 'text', text: 'The sample route is ready.' }] } }),
     queue(2, 'Keep the original route'),
     user(4, 'Keep the original route'),
+    rec(9, { type: 'system', subtype: 'away_summary', summary: 'The sample check stopped early.' }),
     queue(10, [{ type: 'text', text: 'Retry without db_password=fixture-secret' }]),
     queue(11, 'Assistant command', 'agent'),
     queue(12, 'Read .env'),
@@ -96,6 +98,11 @@ test('claude: hidden records are excluded and human queued prompts are filtered,
       ['Keep the original route', true], ['Retry without [redacted]', true], ['Keep the original route', true]
     ]);
     assert.strictEqual(project.hours.reduce((a, b) => a + b, 0), 3);
+    assert.deepStrictEqual(project.exchanges.map(({ agent, kind }) => [agent, kind]), [
+      ['The sample route is ready.', 'queued'],
+      ['The sample check stopped early.', 'queued'],
+      ['The sample check stopped early.', 'queued']
+    ]);
   }
 });
 
@@ -109,6 +116,26 @@ test('codex: id-less event/response mirrors count once', () => {
     { type: 'response_item', timestamp: at, payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'mirrored prompt' }] } }));
   const [p] = scanCodex(from, to, path.join(home, 'codex'));
   assert.strictEqual(p.promptCount, 1);
+});
+
+test('codex: final reply wins over completion fallback and is consumed at the next real prompt', () => {
+  const dir = path.join(home, 'codex-replies');
+  fs.mkdirSync(dir, { recursive: true });
+  const rec = (seconds, type, payload) => ({ type, timestamp: new Date(Date.UTC(2026, 2, 10, 8, 0, seconds)).toISOString(), payload });
+  const event = (seconds, payload) => rec(seconds, 'event_msg', payload);
+  fs.writeFileSync(path.join(dir, 'rollout-sample.jsonl'), jl(
+    rec(0, 'session_meta', { cwd: workspace }),
+    rec(1, 'response_item', { type: 'message', role: 'assistant', phase: 'final_answer', content: [{ type: 'output_text', text: 'Final response for the first test.' }] }),
+    event(2, { type: 'task_complete', last_agent_message: 'Duplicate fallback.' }),
+    event(3, { type: 'user_message', message: 'Please rerun the check.' }),
+    event(4, { type: 'user_message', message: 'Keep the original result.' }),
+    event(5, { type: 'task_complete', last_agent_message: 'Only fallback for the final test.' }),
+    event(6, { type: 'user_message', message: 'Proceed with the next fixture.' })
+  ));
+  const [p] = scanCodex(from, to, dir, { deep: true, identifyProjects: true });
+  assert.deepStrictEqual(p.exchanges.map(({ agent, userPromptIndex }) => [agent, userPromptIndex]), [
+    ['Final response for the first test.', 0], ['Only fallback for the final test.', 2]
+  ]);
 });
 
 test('cursor: ISO and epoch-ms createdAt both count', { skip }, () => {

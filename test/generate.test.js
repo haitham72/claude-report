@@ -108,26 +108,24 @@ test('parseReport truncates over-long fields', () => {
   assert.strictEqual(g.parseReport(JSON.stringify(good('p')), 'p').summary, 'Built things.');
 });
 
-test('expanded length adapts to evidence while preserving the concise summary', () => {
+test('project generation limits detail even when evidence is lengthy', () => {
   const project = proj('long', 60);
   const slice = g.sliceProject(project);
-  assert.match(g.buildProjectPrompt(slice, { previousWords: 138 }), /Aim for about 235 words/);
-  assert.doesNotMatch(g.buildProjectPrompt(g.sliceProject(proj('short', 2))), /Aim for about/);
+  assert.match(g.buildProjectPrompt(slice), /each detail at most 25 words/);
+  assert.match(g.buildProjectPrompt(slice), /examples at most 5/);
   assert.equal(g.expandedProjectWords(good('p', {
     examples: [{ task: 'Add chart', detail: 'Show reset windows', basis: 'One prompt' }]
   })), 9);
 });
 
-test('a thin draft with enough evidence gets a single expansion pass', async () => {
+test('a concise draft does not trigger another project request', async () => {
   const project = proj('p', 60);
   let requests = 0;
-  const { reports } = await g.generateReports({ projects: [project], models: { project: {}, finalizer: null }, run: async ({ prompt }) => {
+  const { reports } = await g.generateReports({ projects: [project], models: { project: {}, finalizer: null }, run: async () => {
     requests++;
-    if (requests === 1) return JSON.stringify(good('p'));
-    assert.match(prompt, /Revise the first draft/);
     return JSON.stringify(good('p', { examples: [{ task: 'Do x', detail: 'Covered the dated request and the constraint it set.' }] }));
   } });
-  assert.strictEqual(requests, 2);
+  assert.strictEqual(requests, 1);
   assert.match(reports.p.examples[0].detail, /dated request/);
 });
 

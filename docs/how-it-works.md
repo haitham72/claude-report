@@ -73,6 +73,8 @@ flowchart TD
 ```
 
 - The scan runs in a worker thread so the editor stays responsive.
+- Report scans pair eligible prompts with preceding assistant text from Claude Code, Codex and Cursor. Claude Code contributes the last assistant text or an away summary and recognises human queued messages. Codex uses final-answer messages with task completion as a fallback. Cursor uses the preceding assistant bubble and marks steering prompts. Antigravity contributes user activity from its index.
+- Quick uses up to 12 redacted exchanges per project, clipped to 300 characters each and about 10% of the evidence budget. Deep uses up to 30, clipped to 600 characters and matched to the prompt batch. Model requests label replies as claims and ask for observations about the user’s response.
 - Cloud project cards and reviews use up to three workers. The overview model receives the cards and, for Deep, the validated project findings. Local project requests run one at a time. Each project shows `queued`, `gathering`, `working` and `done` or `failed` in the sidebar.
 - Cloud CLIs run in a dedicated temporary workspace with temporary or ephemeral session flags where provided. The activity scan skips report workspace sessions.
 - The cloud discovery worker checks eligible CLI sign-ins, models and available quota readings. Subscription estimates use the report workload and, where supported, recent local measurements for the user's quota windows.

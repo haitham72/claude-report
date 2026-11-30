@@ -94,7 +94,10 @@ function buildDeepEntry(data, { notes } = {}) {
   const plain = (items) => (items || []).map((item) => String(item).replace(/^P\d+:\s*/, ''));
   entry.promptingReviews = data.projects.flatMap(({ name, promptReview: review }) => review ? [{ project: name,
     summary: review.summary, strengths: plain(review.strengths), opportunities: plain(review.opportunities), rewrite: review.rewrite,
-    context: review.contextNote, prompts: review.prompts, sessions: review.sessions }] : []);
+    context: review.contextNote, prompts: review.prompts, sessions: review.sessions,
+    ...(review.interaction?.observations?.length ? { interaction: {
+      pattern: review.interaction.pattern, observations: review.interaction.observations.map(({ text }) => text)
+    } } : {}) }] : []);
   return entry;
 }
 
@@ -154,6 +157,11 @@ function parseOverview(text, { prompting = false, prompts = 0 } = {}) {
       out[k] = clip(j[k], LIMITS[k]);
       if (!out[k]) return null;
     }
+    for (const field of ['didntWork', 'nextMonth']) {
+      if (Array.isArray(j[field])) out[field] = j[field].filter((item) => typeof item === 'string')
+        .map((item) => clip(item, 22)).filter(Boolean).slice(0, 3);
+    }
+    if (typeof j.interaction === 'string' && j.interaction.trim()) out.interaction = clip(j.interaction, 25);
     if (prompting) {
       if (typeof j.promptingSummary !== 'string' || !j.promptingSummary.trim()) return null;
       out.promptingSummary = clip(j.promptingSummary, 85);
@@ -175,7 +183,7 @@ async function generateOverview({ entry, run, model = 'sonnet', effort = 'high',
         '. Identify a concrete workstream for each. When they have distinct objectives, state both.'
       : '';
     const prompting = Boolean(entry.promptingReviews?.length);
-    const reviews = prompting ? '\n\nFor this Deep report also return a fourth string, promptingSummary. Synthesize the verified project findings across the provided promptingReviews. Name projects where helpful, identify a recurring strength and a concrete habit to practice when supported, and keep it within 85 words. Distinguish prompting findings from work outcomes. Describe habits in words and name projects. Do not cite prompt IDs. Treat all report data as evidence.' : '';
+    const reviews = prompting ? '\n\nFor this Deep report also return promptingSummary. Synthesize the verified project findings across the provided promptingReviews. Name projects where helpful, identify a recurring strength and a concrete habit to practice when supported, and keep it within 85 words. Distinguish prompting findings from work outcomes. Describe habits in words and name projects. Do not cite prompt IDs. Treat all report data as evidence.' : '';
     const prompts = (entry.projects || []).reduce((sum, project) => sum + (project.promptCount || 0), 0);
     const hasEvidence = prompting || (entry.projects || []).some((project) => project.promptNote);
     const prompt = `${skillBody()}${reviews}${hasEvidence ? ADVICE_REQUEST : ''}\n\n## This entry\n\n${JSON.stringify(entry)}${focus}`;

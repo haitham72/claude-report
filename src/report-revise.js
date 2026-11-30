@@ -5,6 +5,7 @@ const path = require('path');
 const { LIMITS, SHAPE, limitsText, sliceProject, normalise, extractJson } = require('./generate');
 const { LIMITS: OVERVIEW_LIMITS, parseOverview } = require('./overview');
 const { scrubDeep } = require('./scan');
+const { CLAIMS, withoutAgentQuotes } = require('./exchanges');
 
 const UNUSABLE_REPLY_ERROR = 'The model reply could not be used. Nothing was changed.';
 const STATUS_RANK = { requested: 0, recorded: 1, verified: 2 };
@@ -158,12 +159,12 @@ function buildRevisePrompt({ scope, instruction, comments, draft, key, evidence,
 
   const card = shapeProjectCard(target, notes);
   const hasEvidence = Boolean(evidence && Array.isArray(evidence.prompts) && evidence.prompts.length);
-  const evidenceBlock = hasEvidence
-    ? JSON.stringify(scrubDeep(sliceProject(
+  const evidenceSlice = hasEvidence
+    ? scrubDeep(sliceProject(
         { ...evidence, name: target.name, git: evidence.git, note: notes?.[key] ?? target.note },
         PROJECT_EVIDENCE_BUDGET
-      )))
-    : 'No prompt sample is saved; keep to facts in the card.';
+      ))
+    : null;
 
   const exampleShape = SHAPE.replace(
     '{"task": string,',
@@ -186,7 +187,8 @@ function buildRevisePrompt({ scope, instruction, comments, draft, key, evidence,
     JSON.stringify(scrubDeep(card)),
     '',
     '## Saved evidence',
-    evidenceBlock
+    ...(evidenceSlice?.exchanges ? [CLAIMS] : []),
+    evidenceSlice ? JSON.stringify(evidenceSlice) : 'No prompt sample is saved; keep to facts in the card.'
   ].join('\n');
 }
 
@@ -326,12 +328,12 @@ function findMatchingProject(projects, rawName) {
   return projects.find((p) => p.name.trim().toLowerCase() === norm) || null;
 }
 
-function parseRevision(text, { scope, draft, key } = {}) {
+function parseRevision(text, { scope, draft, key, exchanges } = {}) {
   const extracted = extractJson(text, '{');
   if (!extracted || typeof extracted !== 'object' || Array.isArray(extracted)) {
     throw new Error(UNUSABLE_REPLY_ERROR);
   }
-  const raw = scrubDeep(extracted);
+  const raw = scrubDeep(withoutAgentQuotes(extracted, exchanges));
   const nextDraft = structuredClone(draft);
 
   if (scope === 'project') {

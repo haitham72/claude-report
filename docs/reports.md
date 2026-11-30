@@ -4,13 +4,13 @@ How a monthly report is built, what is in it, and how to change what it says.
 
 ## What is in a report
 
-- **Header and navigation** show your username (the part of your Claude account email before the `@`), the period, and links to Overview, Usage, Projects, Advice, Prompting and Evidence. A row of totals shows tokens (with the cache-read share), active days, projects and recorded commits.
-- **Summary, Goal and Achievement** describe the period from project reports. Sustained work across multiple days takes priority, and the goal reflects the broader objective supported by activity throughout the month.
-- **Advice** is its own section after Projects, kept apart from the achievement report. It shows three tiles in Quick and Deep reports: a strength, a thing to watch and a habit to try, with where each was seen. It rests on a short note each project card writes about how you phrased your prompts (Deep uses the full project reviews). Under ten prompts it is labelled a first look. It has no scores. The **Learn more** links come from a fixed list of official Claude documentation pages chosen by topic, never from the model.
-- **Usage** shows tokens by day as stacked bars. The eight largest projects keep a colour and the rest group as **Other**. Use the project picker to focus the chart, hover, focus or click a legend entry to highlight a project, or open the data table. A line under the chart splits input, output, cache reads and cache writes.
-- **Projects** are ranked rows. Each collapsed row shows an icon, the name, a one-line summary, tokens and prompts, a share-of-tokens bar and the outcome counts. The icon is assigned from the project name. The first five show, with the remaining projects under **Show more**. Expand a row for up to eight examples with details and supporting evidence, plus AI uses, friction and next steps. Each example carries a status: **Requested** (asked for, no result recorded), **Recorded** (a commit, file change or agent report records a change) or **Verified** (a test result, run or confirmation is recorded). Time appears only for examples with a recorded result. Older reports have no status, so only clear wording such as "no fix is recorded" is read as a request and marked **inferred**. Reports built with a local model mark rows **local draft**.
-- **Prompting** shows the cross-project synthesis, then each project's review. A finding shows the checked excerpt of your own wording, its observation and a UTC reference. The suggested rewrite and the project context note are model-written and labelled as such.
-- **Evidence** lists dated commits from available local refs, limited to commits matching the repository's configured author email, with repository names, subjects and counts. The first 20 show for each repository. If no author email is configured every commit is listed and the report says so. A commit shows when a change was recorded, not that a prompt produced it. All times are UTC. A note explains how tokens, prompts and time estimates are counted.
+- **Page 1** shows the reporting period, estimated savings, timed examples, project count and active days. It counts uses under Features, Bug fixes, Code review, Tests, Documentation, Research and Other. It also shows up to three timed examples, up to three points about what did not work, and up to three plans for next month.
+- **Top 3 timed examples** come from report examples with both times filled in. Verified examples take priority, then recorded examples. Within each status, the report favors time saved and shows different projects where possible. Missing slots prompt you to add time in **Edit report**. That editor also lets you update the friction notes, plans and **How I work with AI** line.
+- **Details** starts collapsed in the viewer and in standalone HTML. Open it for the period overview, usage chart, project cards, coaching and Git evidence. The eight largest projects keep individual colours in the chart and the rest appear as **Other**. Expand any project row to see its examples and supporting evidence.
+- **Coaching** combines advice, the Deep synthesis and project-level review findings. Prompt findings can show a checked excerpt of your wording. Interaction findings paraphrase how you responded to AI replies.
+- **Evidence** shows up to five commits per repository alongside the full count, limited to the configured Git author. Timestamps are shown in UTC.
+
+PDF exports use A4 and include the monthly page by default. Turn on **Report → Output → Include details** to append the detail sections to the PDF.
 
 Turn on **Report → Output → AI time estimates** to show estimated time with and without AI and the estimated savings in example cards. The setting applies to Create and Enhance. The report labels the estimates and uses any time you supply for a matching task.
 
@@ -109,7 +109,7 @@ The report models receive instructions from Markdown files in `skills/`.
 | `skills/project-ai-report/SKILL.md` | The per-project JSON shape and rules for describing work and giving supported examples |
 | `skills/monthly-ai-report/SKILL.md` | The overview JSON shape and rules for summarizing sustained work and supported outcomes |
 
-You can edit them to change tone and coverage. They are also valid Claude Code skills, so you can copy a folder into `~/.claude/skills/` to run them by hand. The project summary stays within 35 words. Expanded project text has a separate length target tied to the supplied evidence. A short first draft can receive one expansion pass. The overview is a separate model request.
+You can edit them to change tone and coverage. They are also valid Claude Code skills, so you can copy a folder into `~/.claude/skills/` to run them by hand. The project summary stays within 35 words. New cards have up to five examples with up to 25 words of detail each. The overview is a separate model request.
 
 ## `report.json` shape
 
@@ -121,7 +121,10 @@ You can edit them to change tone and coverage. They are also valid Claude Code s
   "title": "November Highlights",
   "periodLabel": "Nov 1–30, 2026",
   "user": "alex.m",
-  "overview": { "summary": "", "goal": "", "achievement": "" },
+  "overview": {
+    "summary": "", "goal": "", "achievement": "",
+    "didntWork": [], "nextMonth": [], "interaction": ""
+  },
   "days": ["2026-11-01"],
   "projects": [
     {
@@ -143,6 +146,8 @@ You can edit them to change tone and coverage. They are also valid Claude Code s
   ]
 }
 ```
+
+The optional overview fields supply the three monthly notes on what did not work, the three plans, and one line on working with AI. Older reports use their project notes where monthly notes are absent. Category counts, time totals and Top 3 examples are computed from the project reports when displayed or exported.
 
 `title` (up to 120 characters) and `periodLabel` (up to 80 characters) are optional headline overrides omitted when using the computed defaults; `label` stays unchanged because filenames, history entries, and emails rely on it. `report` can be absent for a project with a failed model request. New projects have an opaque `id` and a `baseName` for retaining their identity across edits. Cards written locally carry `source: "local"`. New time entries come from the hours you supply for a task. Savings are shown when you also provide a baseline, and older reports can contain model estimates.
 

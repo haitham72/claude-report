@@ -1,14 +1,16 @@
 <title>AI Report</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <style>
-/* One quiet column: overview, usage, projects, prompting and evidence are separate sections behind a sticky nav. Project colours appear only as dots and chart series; everything else is neutral. */
-:root{--bg:#f6f6f8;--card:#ffffff;--fg:#111114;--sec:#5b5b62;--line:#e3e3e8;--fill:#eeeef2;--accent:#0a5fd0;--ok:#1a7f37;--warn:#955500;--other:#8e8e96;
---c0:#2f6fed;--c1:#12a150;--c2:#e08600;--c3:#d6336c;--c4:#8a4fd6;--c5:#0f9eb0;--c6:#5a5ad6;--c7:#a07a2c;
+:root{--bg:#f7f4eb;--card:#fffef9;--fg:#2e2819;--sec:#615740;--line:#ddd4bf;--fill:#f1e9d5;--accent:#624b12;--ok:#39512a;--warn:#6c4017;--other:#766b55;
+--band:#67521e;--band-ink:#fffaf0;--num:#443822;--num-ink:#fffaf0;--trim:#ad9764;
+--c0:#aa4c36;--c1:#247875;--c2:#7954a0;--c3:#396ab0;--c4:#577a38;--c5:#a45c12;--c6:#a23e67;--c7:#516870;
 --font:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;color-scheme:light}
-@media screen and (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e0e10;--card:#18181b;--fg:#f2f2f5;--sec:#a8a8b0;--line:#2c2c31;--fill:#232328;--accent:#6cb0ff;--ok:#5fd07a;--warn:#f0b24a;--other:#7d7d86;
---c0:#5b8dff;--c1:#34c274;--c2:#f0a030;--c3:#ee5a90;--c4:#b27cf0;--c5:#3cc0d2;--c6:#8484f0;--c7:#c9a24e;color-scheme:dark}}
-@media screen{:root[data-theme="dark"]{--bg:#0e0e10;--card:#18181b;--fg:#f2f2f5;--sec:#a8a8b0;--line:#2c2c31;--fill:#232328;--accent:#6cb0ff;--ok:#5fd07a;--warn:#f0b24a;--other:#7d7d86;
---c0:#5b8dff;--c1:#34c274;--c2:#f0a030;--c3:#ee5a90;--c4:#b27cf0;--c5:#3cc0d2;--c6:#8484f0;--c7:#c9a24e;color-scheme:dark}}
+@media screen and (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#201d16;--card:#2b261c;--fg:#fbf0dc;--sec:#d1c1a4;--line:#524734;--fill:#3b3222;--accent:#f1d38b;--ok:#d7e7bf;--warn:#ffd69e;--other:#b0a38b;
+--band:#4d3c1c;--band-ink:#fff2d3;--num:#f1d693;--num-ink:#362915;
+--c0:#e78870;--c1:#63bdb5;--c2:#af90d7;--c3:#7fa6e1;--c4:#a2c978;--c5:#e6a451;--c6:#ef90b6;--c7:#9cbfc8;color-scheme:dark}}
+@media screen{:root[data-theme="dark"]{--bg:#201d16;--card:#2b261c;--fg:#fbf0dc;--sec:#d1c1a4;--line:#524734;--fill:#3b3222;--accent:#f1d38b;--ok:#d7e7bf;--warn:#ffd69e;--other:#b0a38b;
+--band:#4d3c1c;--band-ink:#fff2d3;--num:#f1d693;--num-ink:#362915;
+--c0:#e78870;--c1:#63bdb5;--c2:#af90d7;--c3:#7fa6e1;--c4:#a2c978;--c5:#e6a451;--c6:#ef90b6;--c7:#9cbfc8;color-scheme:dark}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 var(--font);-webkit-font-smoothing:antialiased}
 .wrap{max-width:880px;margin:0 auto;padding:0 max(16px,env(safe-area-inset-right,0px)) 40px max(16px,env(safe-area-inset-left,0px))}
@@ -134,12 +136,78 @@ q{quotes:"\201C" "\201D";font-style:italic}
 .method{padding:12px 16px;font-size:13px}
 .method ul{margin:6px 0 0;padding-left:18px}
 .foot{margin:28px 0 0;color:var(--sec);font-size:12px;text-align:center}
+.masthead{margin:0 0 18px;padding:24px 24px 28px;background:var(--band);color:var(--band-ink);border-top:5px solid var(--trim);border-radius:0 0 14px 14px;align-items:flex-start}
+.masthead h1{font-size:clamp(25px,5vw,42px);letter-spacing:-.035em}
+.masthead .sub,.masthead .theme{color:var(--band-ink)}
+.masthead .theme select{color:var(--band-ink);background:var(--band);border-color:currentColor}
+.month-page{display:grid;gap:10px}
+.month-page .kpis{grid-template-columns:repeat(4,minmax(0,1fr));margin:0}
+.month-page .kpi{border-top:3px solid var(--trim)}
+.month-page .kpi b,.month-page .saved{color:var(--accent)}
+.month-page .summary-card{padding:12px 14px;min-width:0}
+.numbered{display:flex;align-items:center;gap:8px;font-size:16px;letter-spacing:0;text-transform:none;color:var(--fg);margin-bottom:8px}
+.numbered span{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--num);color:var(--num-ink);font-size:12px}
+.summary-categories{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:0;padding:0;list-style:none}
+.summary-categories li{background:var(--fill);border-radius:7px;padding:5px 7px;font-size:12px}
+.project-tag{display:inline-block;margin:2px 4px 0 0;padding:0 5px;border-inline-start:2px solid var(--pc);border-radius:4px;background:color-mix(in srgb,var(--pc) 13%,var(--card));color:var(--fg);font-size:11px;overflow-wrap:anywhere}
+.project-overflow{display:none}
+.summary-notes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.summary-notes ul{padding-left:18px;margin:0}
+.summary-notes li+li{margin-top:4px}
+.summary-note{background:var(--fill);border-radius:9px;padding:8px 12px;font-size:12px;margin:0}
+.summary-note b{color:var(--accent);margin-right:8px}
+.wins th,.wins td{text-align:left;padding:4px 8px;vertical-align:top}
+.wins th{font-size:11px;color:var(--sec)}
+.wins th:first-child,.wins td:first-child{padding-left:0;white-space:normal;overflow-wrap:anywhere}
+.wins td:last-child,.wins th:last-child{padding-right:0}
+.wins small{display:block;font-size:11px;color:var(--sec)}
+.wins tr:last-child td{border-bottom:0}
+.appendix{margin-top:16px}
+.appendix>summary{padding:13px 15px;color:var(--accent);font-weight:700}
+.appendix>summary::before{content:"▶";display:inline-block;margin-right:8px;font-size:10px}
+.appendix[open]>summary::before{transform:rotate(90deg)}
+.appendix>summary small{color:var(--sec);font-weight:400;margin-left:8px}
+.appendix-body{padding:0 14px 12px}
+.appendix-body nav.sections{position:static;margin:0}
+.appendix-body .proj,.appendix-body .git{border-inline-start:3px solid var(--pc)}
+@media screen and (max-width:600px){.summary-categories,.month-page .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.summary-notes{grid-template-columns:1fr}.wins td,.wins th{padding-inline:3px}.masthead{padding-inline:14px}}
 @media (max-width:560px){.proj>summary{grid-template-columns:34px minmax(0,1fr)}.pmeta{grid-column:2;white-space:normal}.pchips{grid-column:2}.git>summary,.rev>summary{flex-wrap:wrap;gap:2px 12px}nav.sections a{padding:6px 9px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+@page{size:A4;margin:12mm}
 @media print{
-:root,:root[data-theme]{--bg:#fff;--card:#fff;--fg:#111;--sec:#555;--line:#ccc;--fill:#eee;--accent:#0a5fd0;--ok:#146c2e;--warn:#7a4500;--other:#8e8e96;
---c0:#2f6fed;--c1:#12a150;--c2:#e08600;--c3:#d6336c;--c4:#8a4fd6;--c5:#0f9eb0;--c6:#5a5ad6;--c7:#a07a2c;color-scheme:light}
-body{background:#fff}
+body{background:#fff;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+.wrap{padding:0;max-width:none}
+.masthead{margin-bottom:10px;padding:15px 18px 18px}
+.masthead h1{font-size:34px}
+.month-page{gap:7px;font-size:12px}
+.month-page .summary-card{padding:8px 11px}
+.summary-categories li{font-size:11px}
+.summary-categories .project-tag:nth-child(n+5){display:none}
+.summary-categories .project-tag{max-width:100%;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;vertical-align:bottom}
+.project-overflow{display:inline;font-size:10px;color:var(--sec)}
+.summary-notes{gap:7px}
+.appendix:not([data-print-details]){display:none}
+.appendix{break-before:page;break-inside:auto!important;margin:0;border:0;background:transparent}
+.appendix>summary{display:none}
+.appendix-body{padding:0}
+.appendix-body{font-size:11px;line-height:1.35}
+.appendix-body #projects>.rows,.appendix-body #evidence>.rows{grid-template-columns:repeat(2,minmax(0,1fr))}
+.appendix-body .proj,.appendix-body .git{break-inside:avoid;border-inline-start-color:var(--pc)}
+.appendix-body .proj>summary{padding:6px 8px;grid-template-columns:20px minmax(0,1fr);gap:3px 7px}
+.appendix-body .pico{width:20px;height:20px}.appendix-body .pico svg{width:15px;height:15px}
+.appendix-body .pmeta,.appendix-body .pbar,.appendix-body .pchips{display:none}
+.appendix-body .pone,.appendix-body .evid,.appendix-body .meta,.appendix-body .time{font-size:11px}
+.appendix-body .pbody,.appendix-body .gbody{padding:3px 8px 7px}
+.appendix-body .pbody h4,.appendix-body .rev h4{margin:5px 0 2px;font-size:10px}
+.appendix-body .pbody .cols{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.appendix-body .ex{padding:4px 0}
+.appendix-body .ex h5{font-size:11px}
+.appendix-body .ex p{margin:1px 0}
+.appendix-body .time{display:flex;flex-wrap:wrap;gap:2px 6px;max-width:none;margin-top:2px}
+.appendix-body .time .tr{display:inline}
+.appendix-body .time .tb{display:none}
+.appendix-body .git>summary{padding:6px 8px}
+.appendix-body .git li{margin:2px 0}
 nav.sections,.theme,.expand,.tip,.proj>summary::after,details.rest>summary,details.tbl{display:none}
 .card{break-inside:avoid;border-color:#ccc}
 .proj,.rev,.git{break-inside:auto}
@@ -151,6 +219,7 @@ section.block{margin-top:18px}
 <script type="application/json" id="report-data">__DATA__</script>
 <script>
 (function () {
+  __REPORT_SUMMARY__
   var EDIT = Boolean(window.CLAUDE_REPORT_EDIT);
   var app = document.getElementById('app');
   var currentDraw = null;
@@ -224,19 +293,16 @@ section.block{margin-top:18px}
       return '<div class="card adv ' + cls + '"><span class="advk">' + label + '</span><p>' + esc(it.text) + '</p>' + (it.evidence ? '<p class="evid"><span class="lbl">Seen in</span>' + esc(it.evidence) + '</p>' : '') + '</div>';
     };
     var links = arr(a.links).filter(function (l) { return l && SAFE_LINK.test(l.url || ''); }).map(function (l) { return '<a href="' + esc(l.url) + '" target="_blank" rel="noopener noreferrer">' + esc(l.title) + '</a>'; }).join('');
-    return '<section class="block" id="advice"' + anchorAttr('advice') + '><div class="title"><h2>Advice</h2>' + (a.firstLook ? '<span class="chip requested">First look · ' + plural(a.prompts || 0, 'prompt') + '</span>' : '') + '</div>' +
-      '<p class="key">How you wrote your prompts, separate from what was achieved. It describes habits and gives no scores.</p>' +
+    return '<div id="advice"' + anchorAttr('advice') + '>' + (a.firstLook ? '<p class="key">First look · ' + plural(a.prompts || 0, 'prompt') + '</p>' : '') +
       '<div class="advgrid">' + tile('s', 'Strength', a.strength) + tile('w', 'Watch', a.watch) + tile('t', 'Try', a.habit) + '</div>' +
-      (links ? '<p class="advlinks"><span class="lbl">Learn more</span>' + links + '</p>' : '') + '</section>';
+      (links ? '<p class="advlinks"><span class="lbl">Learn more</span>' + links + '</p>' : '') + '</div>';
   }
 
   // A request, a recorded change and a verified outcome are different claims. Older reports have no status, so only the clearest wording is read as a request.
   var STATUS = { requested: 'Requested', recorded: 'Recorded', verified: 'Verified' };
-  var NO_RESULT = /\b(?:no|not|without)\b[^.]*\b(?:recorded|result|fix|completion|confirmation)\b/i;
   function statusOf(e) {
-    if (STATUS[e.status]) return { key: e.status, inferred: false };
-    if (NO_RESULT.test((e.detail || '') + ' ' + (e.basis || ''))) return { key: 'requested', inferred: true };
-    return null;
+    var key = evidenceStatus(e);
+    return key ? { key: key, inferred: e.status !== key } : null;
   }
   var chips = function (t) {
     return Object.keys(STATUS).filter(function (k) { return t[k]; }).map(function (k) { return '<span class="chip ' + k + '">' + t[k] + ' ' + STATUS[k].toLowerCase() + '</span>'; }).join('');
@@ -249,9 +315,23 @@ section.block{margin-top:18px}
     var t = location.hash.length > 1 ? document.getElementById(decodeURIComponent(location.hash.slice(1))) : null;
     if (t) { reveal(t); if (t.scrollIntoView && t.tagName === 'DETAILS') t.scrollIntoView(); }
   }
-  var openAll = function () { all('details').forEach(function (d) { d.open = true; }); };
+  var printed = null;
+  function preparePrint() {
+    var appendix = document.getElementById('appendix');
+    if (!appendix || location.hash !== '#print-details' || printed) return;
+    printed = all('details').map(function (d) { return [d, d.open]; });
+    appendix.setAttribute('data-print-details', '');
+    printed.forEach(function (entry) { entry[0].open = true; });
+    if (currentDraw) currentDraw();
+  }
   window.addEventListener('hashchange', onHash);
-  window.addEventListener('beforeprint', openAll);
+  window.addEventListener('beforeprint', preparePrint);
+  window.addEventListener('afterprint', function () {
+    if (!printed) return;
+    document.getElementById('appendix')?.removeAttribute('data-print-details');
+    printed.forEach(function (entry) { entry[0].open = entry[1]; });
+    printed = null;
+  });
   window.addEventListener('resize', function () { if (currentDraw) currentDraw(); });
   if (EDIT && app && app.addEventListener) {
     app.addEventListener('click', function (e) {
@@ -261,7 +341,64 @@ section.block{margin-top:18px}
   }
   var axisNumber = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 2 });
 
+  function monthPage(D, projects, activeDays) {
+    var summary = onePage(D, evidenceStatus);
+    var byKey = new Map(projects.map(function (p) { return [projectKey(p), p]; }));
+    var tag = function (p) { return '<span class="project-tag" ' + pc(p) + '>' + esc(p.name) + '</span>'; };
+    var card = function (number, title, content) {
+      return '<section class="card summary-card"><h2 class="numbered"><span aria-hidden="true">' + number + '</span>' + title + '</h2>' + content + '</section>';
+    };
+    var items = function (field, values, empty) {
+      if (!values.length && !EDIT) return '<p class="muted">' + empty + '</p>';
+      var shown = EDIT ? Array.from({length: 3}, function (_, i) { return values[i] || ''; }) : values;
+      return '<ul>' + shown.map(function (value, index) {
+        return '<li>' + editSpan('overview.' + field, null, index, EDIT ? value : cleanLine(value, 22)) + '</li>';
+      }).join('') + '</ul>';
+    };
+    var kpis = [
+      [summary.timedTotal ? hrs(summary.saved) : '—', 'Estimated time saved'],
+      [summary.timedTotal, 'Timed examples'],
+      [projects.length, 'Projects'],
+      [activeDays, 'Active days']
+    ];
+    function cleanLine(text, words) {
+      var parts = String(text || '').trim().split(/\s+/);
+      return parts.length > words ? parts.slice(0, words).join(' ') + '…' : parts.join(' ');
+    }
+    var categoryRows = summary.usedFor.map(function (entry) {
+      return '<li><b>' + entry.category + ' · ' + entry.count + '</b><div>' + entry.projects.map(function (key) { return tag(byKey.get(key)); }).join('') +
+        (entry.projects.length > 4 ? '<span class="project-overflow">+' + (entry.projects.length - 4) + ' projects</span>' : '') + '</div></li>';
+    });
+    var top = summary.topExamples.map(function (entry) {
+      var e = entry.example, key = entry.projectKey, index = entry.exampleIndex;
+      var label = STATUS[entry.status] || 'Status unavailable';
+      var estimate = e.timeSource === 'estimated' ? '<small>AI estimate</small>' : '';
+      var evidence = cleanLine(e.basis, 16);
+      return '<tr><td><b>' + esc(cleanLine(e.task, 18)) + '</b><small>' + tag(byKey.get(key)) + esc(evidence) + '</small></td>' +
+        '<td>' + editSpan('example.withoutAI', key, index, e.withoutAI || hrs(e.a)) + '</td>' +
+        '<td>' + editSpan('example.withAI', key, index, e.withAI || hrs(e.b)) + '</td><td class="saved"><b>' +
+        (entry.saved < 0 ? '−' : '') + hrs(Math.abs(entry.saved)) + '</b></td><td><span class="chip ' + (entry.status || '') + '">' + label + '</span>' + estimate + '</td></tr>';
+    }).join('');
+    var missing = Array.from({length: 3 - summary.topExamples.length}, function (_, index) {
+      var entry = summary.missingTimes[index];
+      if (!EDIT || !entry) return '<tr><td colspan="5" class="muted">Add time for another example.</td></tr>';
+      return '<tr><td><b>' + esc(entry.example.task) + '</b><small>' + tag(byKey.get(entry.projectKey)) + '</small></td>' +
+        '<td>' + editSpan('example.withoutAI', entry.projectKey, entry.exampleIndex, entry.example.withoutAI || '') + '</td>' +
+        '<td>' + editSpan('example.withAI', entry.projectKey, entry.exampleIndex, entry.example.withAI || '') + '</td><td colspan="2" class="muted">Add time</td></tr>';
+    }).join('');
+    return '<section class="month-page" aria-label="Monthly summary"><div class="kpis">' + kpis.map(function (tile) {
+      return '<div class="card kpi"><b>' + tile[0] + '</b><span>' + tile[1] + '</span></div>';
+    }).join('') + '</div>' +
+      card(1, 'What AI was used for', '<ul class="summary-categories">' + categoryRows.join('') + '</ul>') +
+      card(2, 'Top 3 timed examples', '<div class="scroll"><table class="wins"><thead><tr><th scope="col">Task and evidence</th><th scope="col">Without AI (est.)</th><th scope="col">With AI</th><th scope="col">Saved</th><th scope="col">Status</th></tr></thead><tbody>' + top + missing + '</tbody></table></div>') +
+      '<div class="summary-notes">' + card(3, 'What didn’t work', items('didntWork', summary.didntWork, 'No issues recorded.')) +
+      card(4, 'Next month', items('nextMonth', summary.nextMonth, 'No next steps recorded.')) + '</div>' +
+      (summary.interaction || EDIT ? '<p class="summary-note"><b>How I work with AI</b>' + editSpan('overview.interaction', null, null, summary.interaction) + '</p>' : '') +
+      '</section>';
+  }
+
   function render(D) {
+    var appendixOpen = document.getElementById('appendix')?.open;
     var P = arr(D.projects).slice().sort(function (a, b) { return (b.tokens || 0) - (a.tokens || 0); });
     P.forEach(function (p, i) { p._c = i < TOP ? 'var(--c' + i + ')' : 'var(--other)'; });
     var reported = P.filter(function (p) { return p.report; });
@@ -285,13 +422,16 @@ section.block{margin-top:18px}
     var partSum = parts.input + parts.output + parts.cacheRead + parts.cacheCreate;
 
     if (D.title) document.title = D.title;
-    var named = (D.projects || []).map(function (p) { return p.name; }).filter(Boolean);
-    var rawTitle = D.title ? D.title : ('AI report' + (named.length && named.length <= 3 ? ' · ' + named.join(', ') : ''));
+    var rawTitle = D.title || 'Monthly AI achievement report';
     var rawPeriod = D.periodLabel ? D.periodLabel : [D.label, D.dateRange ? '' : D.range].filter(Boolean).join(' · ');
     var period = editSpan('periodLabel', null, null, rawPeriod);
-    var html = '<header' + anchorAttr('header') + '><div><h1>' + editSpan('title', null, null, rawTitle) + '</h1><p class="sub">' + [D.user ? '<b>' + esc(D.user) + '</b>' : '', period].filter(Boolean).join(' · ') + '</p></div><label class="theme">Theme <select id="theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label></header>';
+    var html = '<header class="masthead"' + anchorAttr('header') + '><div><h1>' + editSpan('title', null, null, rawTitle) + '</h1><p class="sub">' + [D.user ? '<b>' + esc(D.user) + '</b>' : '', period].filter(Boolean).join(' · ') + '</p></div><label class="theme">Theme <select id="theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label></header>';
+    html += monthPage(D, P, activeDays);
+    html += '<details id="appendix" class="card appendix"' + (appendixOpen ? ' open' : '') +
+      '><summary>Details <small>Projects, usage, coaching and evidence</small></summary><div class="appendix-body">';
 
-    var hasOverview = D.overview || D.overviewStale || arr(D.failures).length;
+    var overviewCards = D.overview && (D.overview.summary || D.overview.goal || D.overview.achievement);
+    var hasOverview = overviewCards || D.overviewStale || arr(D.failures).length;
     var showOverview = hasOverview || EDIT;
     var review = D.promptingReview;
     var gitRows = P.filter(function (p) { return p.git; });
@@ -300,8 +440,7 @@ section.block{margin-top:18px}
     sections.push(['usage', 'Usage']);
     if (P.length) sections.push(['projects', 'Projects']);
     var advice = D.overview && D.overview.advice && D.overview.advice.strength && D.overview.advice.watch && D.overview.advice.habit ? D.overview.advice : null;
-    if (advice) sections.push(['advice', 'Advice']);
-    if (review) sections.push(['prompting', 'Prompting']);
+    if (advice || review) sections.push(['coaching', 'Coaching']);
     sections.push(['evidence', 'Evidence']);
     html += '<nav class="sections" aria-label="Report sections">' + sections.map(function (s) { return '<a href="#' + s[0] + '">' + s[1] + '</a>'; }).join('') + '</nav>';
 
@@ -313,7 +452,7 @@ section.block{margin-top:18px}
 
     // Overview
     if (showOverview) {
-      var o = D.overview;
+      var o = overviewCards ? D.overview : null;
       html += '<section class="block" id="overview"' + anchorAttr('overview') + '><div class="title"><h2>Overview</h2></div><div class="card">';
       if (o) {
         html += '<dl style="margin:0;padding:2px 0">' + [['Summary', o.summary], ['Goal', o.goal], ['Achievement', o.achievement]].map(function (row) {
@@ -391,7 +530,8 @@ section.block{margin-top:18px}
         rowHtml.join('') + '</div></section>';
     }
 
-    // Advice
+    // One coaching section with optional project-level findings.
+    if (advice || review) html += '<section class="block" id="coaching"><div class="title"><h2>Coaching</h2></div>';
     if (advice) html += adviceSection(advice);
 
     // Prompting review
@@ -415,31 +555,35 @@ section.block{margin-top:18px}
         var changed = arr(rv.changedFiles).map(function (c) { return '<li><code>' + esc(c.file) + '</code>' + (arr(c.ranges).length ? ' <span class="muted">' + esc(c.ranges.join(' · ')) + '</span>' : '') + '</li>'; }).join('');
         return '<details class="card rev"' + (open ? ' open' : '') + '><summary>' + esc(p.name) + '<span>' + plural(arr(rv.strengthItems).length || arr(rv.strengths).length, 'strength') + ' · ' + plural(arr(rv.opportunityItems).length || arr(rv.opportunities).length, 'practice item') + '</span></summary><div class="rbody">' +
           '<p>' + esc(rv.summary) + '</p><p class="meta">' + esc(coverage) + '</p>' + notes('Strengths', rv.strengthItems, rv.strengths) + notes('Practice next', rv.opportunityItems, rv.opportunities) +
+          (arr(rv.interaction && rv.interaction.observations).length ? '<h4>Responses to AI</h4><p>' + esc(rv.interaction.pattern) + '</p><ul>' +
+            li(rv.interaction.observations.map(function (item) { return item.text; })) + '</ul>' : '') +
           (rv.rewrite ? '<h4>Suggested rewrite</h4><p>' + esc(rv.rewrite) + '</p><p class="meta">Written by the model as an illustration. It is not one of your prompts.</p>' : '') +
           (rv.contextNote || rv.mediumNote || rv.highNote ? '<h4>Project context</h4><p>' + esc(rv.contextNote || rv.mediumNote || rv.highNote) + '</p><p class="meta">Model note from the project documents. It is secondary to your own wording.</p>' : '') +
           (arr(rv.contextFiles).length ? '<h4>Context files</h4><ul>' + li(rv.contextFiles) + '</ul>' : '') +
           (changed ? '<h4>Changed files and line ranges</h4><ul>' + changed + '</ul>' : '') + '</div></details>';
       };
-      html += '<section class="block" id="prompting"' + anchorAttr('prompting') + '><div class="title"><h2>Prompting</h2></div><div class="card synth">' +
+      html += '<div id="prompting" style="margin-top:8px"' + anchorAttr('prompting') + '><div class="card synth">' +
         (review.summary ? '<p>' + esc(review.summary) + '</p>' : '<p class="muted">No cross-project synthesis was written.</p>') +
         '<p class="meta">' + esc([review.effort, review.scope].filter(Boolean).join(' · ')) + '</p>' +
         (problems ? '<p>Some projects need another review pass.</p><ul>' + problems + '</ul>' : '') + '</div><div class="rows" style="margin-top:8px">' +
         withReview.slice(0, LIMIT).map(function (p, i) { return reviewHtml(p, withReview.length === 1 && i === 0); }).join('') + '</div>' +
-        (withReview.length > LIMIT ? '<details class="rest"><summary class="link card">Show ' + (withReview.length - LIMIT) + ' more project reviews</summary><div class="rows">' + withReview.slice(LIMIT).map(function (p) { return reviewHtml(p, false); }).join('') + '</div></details>' : '') + '</section>';
+        (withReview.length > LIMIT ? '<details class="rest"><summary class="link card">Show ' + (withReview.length - LIMIT) + ' more project reviews</summary><div class="rows">' + withReview.slice(LIMIT).map(function (p) { return reviewHtml(p, false); }).join('') + '</div></details>' : '') + '</div>';
     }
+    if (advice || review) html += '</section>';
 
     // Evidence
-    var CAP = 20;
+    var CAP = 5;
     var stamp = function (c) { return '<li><time datetime="' + esc(c.at) + '">' + esc(utc(c.at)) + '</time> <code>' + esc(String(c.hash).slice(0, 10)) + '</code> ' + esc(c.subject) + '</li>'; };
     var gitHtml = gitRows.map(function (p) {
       var g = p.git, repos = arr(g.repositories);
       var label = !repos.length ? 'No Git repository found' : g.count ? plural(g.count, 'commit') : 'No dated commits found';
-      return '<details class="card git"><summary>' + esc(p.name) + '<span>' + esc(label) + (g.first ? ' · ' + esc(utc(g.first)) + (g.last !== g.first ? ' to ' + esc(utc(g.last)) : '') : '') + '</span></summary><div class="gbody">' +
+      return '<details class="card git" ' + pc(p) + '><summary>' + esc(p.name) + '<span>' + esc(label) + (g.first ? ' · ' + esc(utc(g.first)) + (g.last !== g.first ? ' to ' + esc(utc(g.last)) : '') : '') + '</span></summary><div class="gbody">' +
         repos.map(function (repo) {
           if (repo.unavailable) return '<p>' + esc(repo.name) + ' · Git history unavailable</p>';
           var list = arr(repo.commits);
-          return '<p><b>' + esc(repo.name) + '</b>' + (repo.authorUnknown ? ' <span class="muted">· author email not set, so every commit is listed</span>' : '') + '</p>' +
-            (list.length ? '<ul>' + list.slice(0, CAP).map(stamp).join('') + '</ul>' + (list.length > CAP ? '<details><summary class="link">Show ' + (list.length - CAP) + ' more commits</summary><ul>' + list.slice(CAP).map(stamp).join('') + '</ul></details>' : '') : '<p class="muted">No dated commits in this period.</p>');
+          return '<p><b>' + esc(repo.name) + '</b> · ' + plural(list.length, 'commit') +
+            (repo.authorUnknown ? ' <span class="muted">· author email not set</span>' : '') + '</p>' +
+            (list.length ? '<ul>' + list.slice(0, CAP).map(stamp).join('') + '</ul>' + (list.length > CAP ? '<p class="muted">Showing 5 of ' + list.length + ' commits.</p>' : '') : '<p class="muted">No dated commits in this period.</p>');
         }).join('') + '</div></details>';
     });
     html += '<section class="block" id="evidence"><div class="title"><h2>Evidence</h2></div><div class="rows">' + gitHtml.slice(0, LIMIT).join('') + '</div>' +
@@ -448,7 +592,7 @@ section.block{margin-top:18px}
       '<li>Prompts are your own messages. Sessions started by an agent for a subtask are not counted as prompts.</li>' +
       '<li>A commit is a recorded change in a repository. It shows when the change was recorded, not that a prompt produced it.</li>' +
       '<li>Time saved is an estimate and appears only for examples with a recorded result. All times are UTC.</li></ul></div></section>';
-    html += '<p class="foot">Generated by Claude Report</p>';
+    html += '</div></details>';
 
     app.innerHTML = html;
 
@@ -479,8 +623,11 @@ section.block{margin-top:18px}
       tgl.setAttribute('aria-expanded', String(open));
       tgl.textContent = open ? 'Collapse all' : 'Expand all';
     });
-    // The PDF export loads this page with #print so every section is open on paper.
-    if (location.hash === '#print') openAll(); else onHash();
+    var appendix = document.getElementById('appendix');
+    if (appendix) appendix.addEventListener('toggle', function () {
+      if (appendix.open && currentDraw) currentDraw();
+    });
+    if (location.hash !== '#print' && location.hash !== '#print-details') onHash();
 
     // Stacked daily bars. Eight projects keep a colour, the rest are one "Other" series.
     var chartProject = document.getElementById('chart-project');
@@ -598,6 +745,7 @@ section.block{margin-top:18px}
     wire();
     if (chartProject) chartProject.addEventListener('change', function () { pinned = ''; draw(); });
     currentDraw = draw;
+    preparePrint();
   }
 
   var D = JSON.parse(document.getElementById('report-data').textContent);

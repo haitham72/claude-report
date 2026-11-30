@@ -2,6 +2,7 @@
 
 const { sliceProject } = require('./generate');
 const { redact } = require('./scan');
+const { sampleExchanges } = require('./exchanges');
 
 function projectKey(project) {
   return project.id || project.baseName || project.name;
@@ -38,6 +39,7 @@ function labelProjects(projects) {
 function captureEvidence(projects) {
   return projects.map((project) => {
     const slice = sliceProject(project);
+    const exchanges = sampleExchanges(project.exchanges, { count: 30, maxLength: 600 });
     return {
       id: project.id,
       name: project.name,
@@ -47,6 +49,7 @@ function captureEvidence(projects) {
       promptCount: project.promptCount,
       daily: { ...project.daily },
       prompts: slice.prompts.map((prompt) => ({ ...prompt, text: redact(prompt.text) })),
+      ...(exchanges.length ? { exchanges } : {}),
       ...(slice.interruptions ? { interruptions: slice.interruptions } : {})
     };
   });

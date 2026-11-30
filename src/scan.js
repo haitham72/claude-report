@@ -8,6 +8,7 @@ const os = require('os');
 const path = require('path');
 
 const { isTranscriptUser, titleFrom } = require('./sessions');
+const { cleanAgent, pairReply } = require('./exchanges');
 // Claude Code honours CLAUDE_CONFIG_DIR; every reader of ~/.claude goes through this.
 const claudeDir = () => process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
 const MAX_PROMPT_CHARS = 400;
@@ -117,12 +118,13 @@ function withoutQueuedMirrors(candidates) {
     if (!delivered.has(text)) delivered.set(text, []);
     delivered.get(text).push(candidate);
   }
-  return candidates.filter(({ text, at, queued }) => {
+  return candidates.filter(({ text, at, queued, reply }) => {
     if (!queued) return true;
     const matches = delivered.get(text);
     const mirror = matches?.findIndex((candidate) => Math.abs(candidate.at - at) <= QUEUED_MIRROR_MS) ?? -1;
     if (mirror === -1) return true;
     matches[mirror].mirrored = true;
+    matches[mirror].reply ||= reply;
     matches.splice(mirror, 1);
     return false;
   });
@@ -172,6 +174,8 @@ function scanPeriod(from, to, { identifyProjects = false, deep = false } = {}) {
     let last = null;
     const tokens = { input: 0, output: 0, cacheRead: 0, cacheCreate: 0, turns: 0 };
     const promptCandidates = [];
+    const exchanges = [];
+    let lastReply;
     const interruptions = [];
     const days = {};
     const turnDays = {};
@@ -201,6 +205,16 @@ function scanPeriod(from, to, { identifyProjects = false, deep = false } = {}) {
       titleFrom(r, heads); // title lines carry no timestamp
       const d = r.timestamp ? new Date(r.timestamp) : null;
       if (!d || isNaN(d)) continue;
+      if (identifyProjects && !sub && !r.isSidechain && d < to) {
+        if (r.type === 'assistant') {
+          const blocks = Array.isArray(r.message?.content) ? r.message.content : [];
+          const text = blocks.filter((block) => block?.type === 'text').at(-1)?.text;
+          if (typeof text === 'string') lastReply = { agent: cleanAgent(text), kind: 'reply' };
+        } else if (r.type === 'system' && r.subtype === 'away_summary') {
+          const agent = cleanAgent(r.summary || r.text || r.content);
+          if (agent) lastReply = { agent, kind: 'summary' };
+        } else if (d < from && isTranscriptUser(r) && isRealPrompt(promptText(r.message).trim(), deep)) lastReply = undefined;
+      }
       if (d < from || d >= to) continue;
       if (!first || d < first) first = d;
       if (!last || d > last) last = d;
@@ -258,21 +272,27 @@ function scanPeriod(from, to, { identifyProjects = false, deep = false } = {}) {
         const raw = promptText(r.message).trim();
         const t = deep ? stripDeepContext(raw) : raw;
         if (!sub && identifyProjects && t.startsWith('[Request interrupted')) interruptions.push({ at: d.toISOString(), source: 'claude' });
-        if (!sub && isRealPrompt(t, deep) && !isEnvLeak(t)) promptCandidates.push({ text: t, at: d, queued: false });
+        if (!sub && isRealPrompt(t, deep) && !isEnvLeak(t)) {
+          promptCandidates.push({ text: t, at: d, queued: false, reply: lastReply });
+          lastReply = undefined;
+        }
       } else if (!sub && !r.isMeta && !r.isSidechain && r.type === 'attachment' &&
           r.attachment?.type === 'queued_command' && r.attachment.origin?.kind === 'human') {
         const raw = promptText({ content: r.attachment.prompt }).trim();
         const t = deep ? stripDeepContext(raw) : raw;
-        if (isRealPrompt(t, deep) && !isEnvLeak(t)) promptCandidates.push({ text: t, at: d, queued: true });
+        if (isRealPrompt(t, deep) && !isEnvLeak(t)) promptCandidates.push({ text: t, at: d, queued: true, reply: lastReply });
       }
     }
     if (!first) continue;
     if (/claude-report-work/i.test(cwd)) continue; // our own report runs
-    const prompts = withoutQueuedMirrors(promptCandidates).map(({ text, at, queued, mirrored }) => {
+    const prompts = withoutQueuedMirrors(promptCandidates).map(({ text, at, queued, mirrored, reply }, index) => {
       hoursHist[at.getHours()] += 1;
       const prompt = deep ? deepPrompt(text, at.toISOString(), sessionId, 'claude')
-        : { at: at.toISOString(), text: redact(text).slice(0, identifyProjects ? 800 : MAX_PROMPT_CHARS) };
+        : { at: at.toISOString(), text: redact(text).slice(0, identifyProjects ? 800 : MAX_PROMPT_CHARS),
+          ...(identifyProjects ? { session: sessionId, source: 'claude' } : {}) };
       if (queued || mirrored) prompt.queued = true;
+      const exchange = pairReply(reply, prompt, sessionId, 'claude', index);
+      if (exchange) exchanges.push(exchange);
       return prompt;
     });
 
@@ -285,6 +305,7 @@ function scanPeriod(from, to, { identifyProjects = false, deep = false } = {}) {
       projects.set(key, { name, id, location, tokens: { input: 0, output: 0, cacheRead: 0, cacheCreate: 0, turns: 0 }, sessions: new Set(), repositories: new Set(), activeMs: 0, titles: [], prompts: [], interruptions: [], daily: {}, dailyTurns: {}, entrypoints: {}, cache: { cold: 0, rebuilt: 0, afterIdle: 0, starts: 0 }, tools: {}, models: {}, hours: new Array(24).fill(0) });
     }
     const p = projects.get(key);
+    if (exchanges.length) (p.exchanges ||= []).push(...exchanges);
     if (root) p.repositories.add(root);
     for (const k of Object.keys(tokens)) p.tokens[k] += tokens[k];
     const title = deep || sub ? '' : cleanTitle(heads.custom || heads.ai);
@@ -310,6 +331,7 @@ function scanPeriod(from, to, { identifyProjects = false, deep = false } = {}) {
     .map((p) => ({
       name: p.name,
       ...(identifyProjects ? { id: p.id, location: p.location, interruptions: p.interruptions } : {}),
+      ...(p.exchanges?.length ? { exchanges: p.exchanges } : {}),
       totalTokens: p.tokens.input + p.tokens.output + p.tokens.cacheRead + p.tokens.cacheCreate,
       tokens: p.tokens,
       sessions: p.sessions.size,

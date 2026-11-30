@@ -697,6 +697,7 @@ html, body { margin: 0; padding: 0; font-family: var(--vscode-font-family); font
     }
     h += '<div class="row"><div class="body"><div class="l">Format</div><div class="d">PDF needs Edge or Chrome</div></div><span class="seg"><a data-fmt="html" class="' + (ex.format !== 'pdf' ? 'on' : '') + '">HTML</a><a data-fmt="pdf" class="' + (ex.format === 'pdf' ? 'on' : '') + '">PDF</a></span></div>';
     h += sw('save', 'Save a copy', esc(ex.folderLabel || 'Downloads') + ' · <span class="cp-links"><a data-act="pickFolder">change</a></span>');
+    if (ex.format === 'pdf') h += sw('includeDetails', 'Include details', 'append project, usage, coaching and evidence to the PDF');
     if (!outputOpen) h = h.slice(0, outStart);
 
     h += '<div class="cp-cta"><div class="report-actions"><button type="button" class="btn' + (cannotCreate ? ' off' : '') + '" data-act="create"' + (cannotCreate ? ' disabled' : '') + '>' +

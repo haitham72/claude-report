@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { projectNameOf, projectId, gitRootOf, dayKey, redact, cleanTitle, isEnvLeak, deepPrompt, stripDeepContext } = require('./scan');
+const { cleanAgent, pairReply } = require('./exchanges');
 
 function emptyProject(name) {
   return {
@@ -71,6 +72,8 @@ function activityFromSession(file, from, to, names, { identifyProjects, deep, th
   const session = path.basename(file, '.jsonl');
   const threadName = deep ? '' : cleanTitle(threadNames?.get(session.slice(-36)));
   let lastAt = null;
+  let finalReply = '', fallbackReply = '';
+  let promptIndex = 0;
   const fields = ['input_tokens', 'cached_input_tokens', 'cache_write_input_tokens', 'output_tokens'];
 
   for (const line of raw.split('\n')) {
@@ -92,9 +95,16 @@ function activityFromSession(file, from, to, names, { identifyProjects, deep, th
     }
     const event = record.type === 'event_msg';
     const response = record.type === 'response_item' && payload.type === 'message' && payload.role === 'user';
-    if ((!event && !response) || !cwd || /claude-report-work|ide-companio-work/i.test(cwd)) continue;
+    const final = record.type === 'response_item' && payload.type === 'message' && payload.role === 'assistant' && payload.phase === 'final_answer';
+    if ((!event && !response && !final) || !cwd || /claude-report-work|ide-companio-work/i.test(cwd)) continue;
     const at = new Date(record.timestamp);
     if (!Number.isFinite(+at) || at >= to) continue;
+    if (identifyProjects && !subagent && (final || payload.type === 'task_complete')) {
+      if (final) finalReply = cleanAgent(Array.isArray(payload.content) ? payload.content
+        .filter((item) => item?.type === 'output_text').map(({ text }) => text).join('\n') : '');
+      else fallbackReply = cleanAgent(payload.last_agent_message);
+      continue;
+    }
 
     let prompt = '';
     let interrupted = false;
@@ -110,7 +120,7 @@ function activityFromSession(file, from, to, names, { identifyProjects, deep, th
       totals = cumulative;
       if (!fields.some((key) => usage[key] > 0)) continue;
     } else if (response || payload.type === 'user_message') {
-      if (at < from || subagent) continue;
+      if (subagent) continue;
       const raw = userText(payload).trim();
       const text = deep ? stripDeepContext(raw) : raw;
       if (!text || text.startsWith('<environment_context>') || isEnvLeak(text)) continue;
@@ -120,8 +130,13 @@ function activityFromSession(file, from, to, names, { identifyProjects, deep, th
       const source = seenPrompts.get(key);
       if (source && source !== record.type) continue;
       seenPrompts.set(key, record.type);
+      if (at < from) {
+        finalReply = fallbackReply = '';
+        continue;
+      }
       prompt = deep ? deepPrompt(text, at.toISOString(), session, 'codex')
-        : { at: at.toISOString(), text: redact(text).slice(0, identifyProjects ? 800 : 400), source: 'codex' };
+        : { at: at.toISOString(), text: redact(text).slice(0, identifyProjects ? 800 : 400), source: 'codex',
+          ...(identifyProjects ? { session } : {}) };
     } else if (identifyProjects && payload.type === 'turn_aborted') {
       interrupted = true;
     } else continue;
@@ -143,6 +158,9 @@ function activityFromSession(file, from, to, names, { identifyProjects, deep, th
     const day = dayKey(at);
     if (interrupted) project.interruptions.push({ at: at.toISOString(), source: 'codex' });
     if (prompt) {
+      const exchange = pairReply({ agent: finalReply || fallbackReply }, prompt, session, 'codex', promptIndex++);
+      if (exchange) (project.exchanges ||= []).push(exchange);
+      finalReply = fallbackReply = '';
       project.prompts.push(prompt);
       project.promptCount++;
       project.hours[at.getHours()]++;
@@ -180,6 +198,7 @@ function mergeProjects(...sources) {
       for (const prompt of (p.prompts || [])) merged.prompts.push(prompt);
       merged.interruptions.push(...(p.interruptions || []));
       merged.titles.push(...(p.titles || []));
+      if (p.exchanges?.length) (merged.exchanges ||= []).push(...p.exchanges);
     }
   }
   for (const p of projects.values()) {

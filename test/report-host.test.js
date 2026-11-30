@@ -287,7 +287,7 @@ test('the sidebar Manage action edits, compares, and enhances a selected saved p
   assert.doesNotMatch(JSON.stringify(revision.data), /fixture-session/);
   assert.equal(viewPanels(editors).length, 0);
   await receive({ cmd: 'open', month, run: deep.run });
-  assert.match(viewPanels(editors).at(-1).webview.html, /<h2>Prompting<\/h2>/);
+  assert.match(viewPanels(editors).at(-1).webview.html, /<h2>Coaching<\/h2>/);
   assert.equal(new Set(deepRequests.map(({ depth }) => depth)).size, 1, 'one Deep run reviews at one depth only');
   reviewRange = configured.dateRange;
   const beforeCreate = requests.length;

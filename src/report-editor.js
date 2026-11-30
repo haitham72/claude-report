@@ -3,6 +3,7 @@
 const { hours, withExampleHours } = require('./render');
 const { projectKey } = require('./report-revision');
 const { scrubDeep } = require('./scan');
+const { onePage, evidenceStatus } = require('./one-page');
 
 const DURATION = /^~?\s*\d+(?:\.\d+)?(?:\s*[-–]\s*\d+(?:\.\d+)?)?\s*(?:h|hrs?|hours?|days?|mins?|minutes?)?$/i;
 
@@ -40,24 +41,23 @@ function rawExample(example) {
   return raw;
 }
 
-function defaultTitle(projects) {
-  const named = (projects || []).map((p) => p.name).filter(Boolean);
-  return 'AI report' + (named.length && named.length <= 3 ? ' · ' + named.join(', ') : '');
-}
+function defaultTitle() { return 'Monthly AI achievement report'; }
 
 function defaultPeriodLabel(data) {
   return [data?.label, data?.dateRange ? '' : data?.range].filter(Boolean).join(' · ');
 }
 
 function toDraft(data, { profiles = {}, metadata = {} } = {}) {
+  const { didntWork, nextMonth, interaction } = onePage(data, evidenceStatus);
   return {
     title: data.title || '',
     periodLabel: data.periodLabel || '',
-    overview: data.overview ? {
+    overview: data.overview && ['summary', 'goal', 'achievement'].some((field) => data.overview[field]) ? {
       summary: data.overview.summary || '',
       goal: data.overview.goal || '',
       achievement: data.overview.achievement || ''
     } : null,
+    monthly: { didntWork, nextMonth, interaction },
     overviewReviewed: false,
     projects: (data.projects || []).map((p) => {
       const key = projectKey(p);
@@ -129,6 +129,18 @@ function validateDraft(draft) {
       }
     }
   }
+  for (const field of ['didntWork', 'nextMonth']) {
+    const items = draft?.monthly?.[field];
+    if (!Array.isArray(items)) continue;
+    items.forEach((item, index) => {
+      if (index >= 3 || String(item || '').trim().split(/\s+/).length > 22) {
+        errors.push({ path: `overview.${field}.${index}`, message: 'Use up to three items of 22 words each.' });
+      }
+    });
+  }
+  if (String(draft?.monthly?.interaction || '').trim().split(/\s+/).length > 25) {
+    errors.push({ path: 'overview.interaction', message: 'Use 25 words or fewer.' });
+  }
 
   return errors;
 }
@@ -188,8 +200,13 @@ function walkMentionFields(data, visit, mutate = false) {
 
   if (out.overview && typeof out.overview === 'object') {
     const ov = mutate ? { ...out.overview } : out.overview;
-    for (const f of ['summary', 'goal', 'achievement', 'promptingSummary']) {
+    for (const f of ['summary', 'goal', 'achievement', 'promptingSummary', 'interaction']) {
       visitStringField(ov, f, `overview.${f}`, visit);
+    }
+    for (const field of ['didntWork', 'nextMonth']) {
+      if (!Array.isArray(ov[field])) continue;
+      if (mutate) ov[field] = ov[field].slice();
+      ov[field].forEach((_, index) => visitStringField(ov[field], index, `overview.${field}.${index}`, visit));
     }
     if (ov.advice && typeof ov.advice === 'object') {
       const advice = mutate ? { ...ov.advice } : ov.advice;
@@ -325,10 +342,13 @@ function replaceMentionsInOverviewOverrides(overviewOverrides, from, to) {
   }
   const re = mentionRegex(from);
   const next = { ...overviewOverrides };
-  for (const f of ['summary', 'goal', 'achievement']) {
+  for (const f of ['summary', 'goal', 'achievement', 'interaction']) {
     if (typeof next[f] === 'string') {
       next[f] = replaceStringMentions(next[f], re, to).text;
     }
+  }
+  for (const field of ['didntWork', 'nextMonth']) {
+    if (Array.isArray(next[field])) next[field] = next[field].map((text) => replaceStringMentions(text, re, to).text);
   }
   return next;
 }
@@ -418,7 +438,9 @@ function applyOverviewOverrides(overview, overviewOverrides) {
     ...overview,
     ...(overviewOverrides.summary ? { summary: overviewOverrides.summary } : {}),
     ...(overviewOverrides.goal ? { goal: overviewOverrides.goal } : {}),
-    ...(overviewOverrides.achievement ? { achievement: overviewOverrides.achievement } : {})
+    ...(overviewOverrides.achievement ? { achievement: overviewOverrides.achievement } : {}),
+    ...Object.fromEntries(['didntWork', 'nextMonth', 'interaction']
+      .filter((field) => Object.hasOwn(overviewOverrides, field)).map((field) => [field, overviewOverrides[field]]))
   };
 }
 
@@ -515,6 +537,24 @@ function applyDraft(record, draft, { profiles = {} } = {}) {
     if (overviewEdited) {
       nextOverview = { ...(origOv || {}), ...cards };
       nextOverviewOverrides = { ...(nextOverviewOverrides || {}), ...ovDiff };
+    }
+  }
+  if (draft.monthly) {
+    const prior = onePage(originalData, evidenceStatus);
+    const changes = {};
+    for (const field of ['didntWork', 'nextMonth']) {
+      if (!Array.isArray(draft.monthly[field])) continue;
+      const items = draft.monthly[field].slice(0, 3).map(cleanText).filter(Boolean);
+      if (JSON.stringify(items) !== JSON.stringify(prior[field])) changes[field] = items;
+    }
+    if (typeof draft.monthly.interaction === 'string') {
+      const line = cleanText(draft.monthly.interaction);
+      if (line !== prior.interaction) changes.interaction = line;
+    }
+    if (Object.keys(changes).length) {
+      nextOverview = { ...nextOverview, ...changes };
+      nextOverviewOverrides = { ...nextOverviewOverrides, ...changes };
+      overviewEdited = true;
     }
   }
 

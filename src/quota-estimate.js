@@ -2,7 +2,7 @@
 
 // Forecasts token workload for Quick/Deep reports and converts it into estimated
 // subscription quota percentages and before -> after headroom projections.
-const { sliceProject, buildProjectPrompt, detailTarget } = require('./generate');
+const { sliceProject, buildProjectPrompt } = require('./generate');
 const { modelWeight, effortMultiplier, weightedUnits, quotaResetSeconds } = require('./quota-calibration');
 const { plannedRequests } = require('./request-budget');
 
@@ -15,38 +15,22 @@ function estimateQuickWorkload(projects, { estimateTime = false, overview = true
   let projectIn = 0;
   let projectOutLow = 0;
   let projectOutHigh = 0;
-  let expandCalls = 0;
-  let expandIn = 0;
-  let expandOut = 0;
 
   for (const p of list) {
-    let input, outputLow, outputHigh, mayExpand;
+    let input, count;
     if (Array.isArray(p.prompts)) {
       const slice = sliceProject(p, { maxPrompts: 60, maxChars: 36000 });
-      const prompt = buildProjectPrompt(slice, { estimateTime, previousWords: p.previousExpandedWords });
+      const prompt = buildProjectPrompt(slice, { estimateTime });
       input = approxTokens(Buffer.byteLength(prompt, 'utf8'));
-      const count = slice.prompts.length;
-      const target = detailTarget(slice, p.previousExpandedWords);
-      outputLow = target ? 500 : count >= 15 ? 650 : 420;
-      outputHigh = target ? 1550 : count >= 15 ? 1150 : 750;
-      mayExpand = target > 0;
+      count = slice.prompts.length;
     } else {
       // Lightweight estimate from sidebar summary ({ prompts }) before full prompt text is loaded.
-      const count = Math.min(60, Math.max(1, Number(p.prompts) || 1));
+      count = Math.min(60, Math.max(1, Number(p.prompts) || 1));
       input = approxTokens(3200 + Math.min(36000, count * 360));
-      outputLow = count >= 15 ? 650 : 420;
-      outputHigh = count >= 15 ? 1150 : 750;
-      mayExpand = true;
     }
     projectIn += input;
-    projectOutLow += outputLow;
-    projectOutHigh += outputHigh;
-    if (mayExpand) {
-      expandCalls++;
-      // A revision sends the evidence again, followed by the first draft and revision instructions.
-      expandIn += input + outputHigh + 150;
-      expandOut += outputHigh;
-    }
+    projectOutLow += count >= 15 ? 450 : 300;
+    projectOutHigh += count >= 15 ? 900 : 650;
   }
 
   const overviewIn = overview ? 1800 + projectOutLow : 0;
@@ -61,17 +45,16 @@ function estimateQuickWorkload(projects, { estimateTime = false, overview = true
 
   const peuLow = weightedUnits({ input: projectIn, output: projectOutLow, modelWeight: pmw, effortMultiplier: pem })
     + weightedUnits({ input: overviewIn, output: overviewOutLow, modelWeight: omw, effortMultiplier: oem });
-  const peuHigh = weightedUnits({ input: projectIn + expandIn, output: projectOutHigh + expandOut, modelWeight: pmw, effortMultiplier: pem })
+  const peuHigh = weightedUnits({ input: projectIn, output: projectOutHigh, modelWeight: pmw, effortMultiplier: pem })
     + weightedUnits({ input: overviewInHigh, output: overviewOutHigh, modelWeight: omw, effortMultiplier: oem });
 
   const requests = list.length + Number(overview);
   return {
     requests,
-    ...(expandCalls ? { requestsMax: requests + expandCalls } : {}),
     tokensIn: projectIn + overviewIn,
-    tokensInHigh: projectIn + expandIn + overviewInHigh,
+    tokensInHigh: projectIn + overviewInHigh,
     tokensOutLow: projectOutLow + overviewOutLow,
-    tokensOutHigh: projectOutHigh + expandOut + overviewOutHigh,
+    tokensOutHigh: projectOutHigh + overviewOutHigh,
     peuLow: Math.round(peuLow),
     peuHigh: Math.round(peuHigh)
   };

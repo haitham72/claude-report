@@ -29,7 +29,7 @@ function findBrowser({ platform = process.platform, exists = fs.existsSync, whic
   return null;
 }
 
-function htmlToPdf({ htmlPath, pdfPath, browser, spawn = child_process.spawn, timeoutMs = 45000 }) {
+function htmlToPdf({ htmlPath, pdfPath, browser, includeDetails = false, spawn = child_process.spawn, timeoutMs = 45000 }) {
   return new Promise((resolve) => {
     let profile, child, timer, done = false;
     const finish = (r) => {
@@ -43,7 +43,7 @@ function htmlToPdf({ htmlPath, pdfPath, browser, spawn = child_process.spawn, ti
       profile = fs.mkdtempSync(path.join(os.tmpdir(), 'cr-pdf-'));
       try { fs.rmSync(pdfPath, { force: true }); } catch { /* ignore */ }
       const args = ['--headless=new', '--disable-gpu', '--no-pdf-header-footer', '--virtual-time-budget=5000',
-        `--user-data-dir=${profile}`, `--print-to-pdf=${pdfPath}`, `${pathToFileURL(htmlPath).href}#print`];
+        `--user-data-dir=${profile}`, `--print-to-pdf=${pdfPath}`, `${pathToFileURL(htmlPath).href}${includeDetails ? '#print-details' : '#print'}`];
       child = spawn(browser, args, { windowsHide: true, stdio: 'ignore' });
       child.on('error', (e) => finish({ ok: false, error: e.message }));
       child.on('close', () => {
@@ -81,13 +81,20 @@ function buildMessage({ template = '', month = '', label = '', user = '' } = {})
   return String(template).replace(/\{month\}/g, month).replace(/\{label\}/g, label).replace(/\{user\}/g, user);
 }
 
-function defaultBody({ label = '', user = '', overview } = {}) {
+function defaultBody({ label = '', user = '', overview, monthly } = {}) {
   const lines = ['Hello,', '', `The AI report for ${label} is attached.`];
   if (overview && (overview.summary || overview.goal || overview.achievement)) {
     lines.push('');
     if (overview.summary) lines.push(`Summary: ${overview.summary}`);
     if (overview.goal) lines.push(`Goal: ${overview.goal}`);
     if (overview.achievement) lines.push(`Achievement: ${overview.achievement}`);
+  }
+  if (monthly?.timedTotal) {
+    const duration = (hours) => hours < 1 ? Math.round(hours * 60) + ' min' : Math.round(hours * 10) / 10 + ' h';
+    lines.push('', `Estimated time saved: ${duration(monthly.saved)}`, '', 'Top timed examples');
+    for (const { name, example } of monthly.topExamples) {
+      lines.push(`- ${example.task} (${name}): ${example.withoutAI || duration(example.a)} → ${example.withAI || duration(example.b)}${example.timeSource === 'estimated' ? ' (AI estimate)' : ''}`);
+    }
   }
   lines.push('', user);
   return lines.join('\n');
@@ -108,7 +115,7 @@ function whichOnPath(name) {
   return null;
 }
 
-async function exportReport({ month, label, run, user, overview, htmlPath, htmlContent, options = {}, home, deps = {} } = {}) {
+async function exportReport({ month, label, run, user, overview, monthly, htmlPath, htmlContent, options = {}, home, deps = {} } = {}) {
   const d = {
     findBrowser: deps.findBrowser || (() => findBrowser({ which: whichOnPath })),
     htmlToPdf: deps.htmlToPdf || htmlToPdf,
@@ -130,7 +137,10 @@ async function exportReport({ month, label, run, user, overview, htmlPath, htmlC
       let r = { ok: false };
       try {
         const browser = d.findBrowser();
-        if (browser) r = await d.htmlToPdf({ htmlPath: htmlContent === undefined ? htmlPath : htmlAttachment, pdfPath: attachment, browser });
+        if (browser) r = await d.htmlToPdf({
+          htmlPath: htmlContent === undefined ? htmlPath : htmlAttachment, pdfPath: attachment, browser,
+          includeDetails: o.includeDetails === true
+        });
       } catch (e) { r = { ok: false, error: e.message }; }
       if (!r || !r.ok) {
         notes.push('PDF needs Edge or Chrome, sent as HTML');
@@ -159,7 +169,7 @@ async function exportReport({ month, label, run, user, overview, htmlPath, htmlC
 
     if (o.outlook) {
       const subject = buildMessage({ template: o.subject || 'AI report, {label}, {user}', month, label, user });
-      const body = o.body ? buildMessage({ template: o.body, month, label, user }) : defaultBody({ label, user, overview });
+      const body = o.body ? buildMessage({ template: o.body, month, label, user }) : defaultBody({ label, user, overview, monthly });
       const r = await d.openMailDraft({ file: attachment, to: o.to || '', subject, body });
       if (!r || !r.ok) {
         out.mail = r || { ok: false, method: 'none', error: 'no result' };

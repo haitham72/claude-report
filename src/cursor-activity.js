@@ -6,6 +6,7 @@ const path = require('node:path');
 const { projectNameOf, projectId, gitRootOf, dayKey, redact, cleanTitle, isEnvLeak, deepPrompt, stripDeepContext } = require('./scan');
 const { mergeProjects, emptyProject } = require('./codex-activity');
 const { querySqlite, sqliteAvailable } = require('./sqlite-read');
+const { cleanAgent, pairReply } = require('./exchanges');
 
 function defaultFile() {
   if (process.env.CURSOR_STATE_DB) return process.env.CURSOR_STATE_DB;
@@ -58,11 +59,11 @@ function scanCursor(from, to, file = defaultFile(), options = {}) {
     const bubbles = querySqlite(file,
       `SELECT key, ${J('$.type')} t, ${J('$.createdAt')} c, ${J('$.tokenCount.inputTokens')} i, ${J('$.tokenCount.outputTokens')} o, ` +
       `${J('$.workspaceUris[0]')} w, ${J('$.isSimulatedMsg')} simulated, ${J('$.isSteer')} steer, ` +
-      `CASE WHEN ${J('$.type')}=1 THEN ${J('$.text')} END txt ` +
+      `CASE WHEN ${J('$.type')}=1 OR (${J('$.type')}=2 AND ?=1) THEN ${J('$.text')} END txt ` +
       `FROM cursorDiskKV WHERE key LIKE 'bubbleId:%' AND (` +
       `(json_type(CAST(value AS TEXT),'$.createdAt')='text' AND ${J('$.createdAt')} >= ? AND ${J('$.createdAt')} < ?) OR ` +
       `(json_type(CAST(value AS TEXT),'$.createdAt') IN ('integer','real') AND ${J('$.createdAt')} >= ? AND ${J('$.createdAt')} < ?))`,
-      [from.toISOString(), to.toISOString(), from.getTime(), to.getTime()]);
+      [Number(Boolean(identifyProjects)), from.toISOString(), to.toISOString(), from.getTime(), to.getTime()]);
     if (!bubbles.length) return [];
 
     const byComposer = new Map();
@@ -100,6 +101,8 @@ function scanCursor(from, to, file = defaultFile(), options = {}) {
       if (root) project.repositories.push(root);
       let active = false;
       let lastAt = null;
+      let lastReply;
+      if (identifyProjects) list.sort((a, b) => new Date(a.c) - new Date(b.c));
       for (const b of list) {
         const at = new Date(b.c);
         if (!Number.isFinite(+at) || at < from || at >= to) continue;
@@ -111,13 +114,18 @@ function scanCursor(from, to, file = defaultFile(), options = {}) {
           const text = deep ? stripDeepContext(raw).trim() : raw;
           if (!text || isEnvLeak(text)) continue;
           const prompt = deep ? deepPrompt(text, at.toISOString(), id, 'cursor')
-            : { at: at.toISOString(), text: redact(text).slice(0, identifyProjects ? 800 : 400), source: 'cursor' };
+            : { at: at.toISOString(), text: redact(text).slice(0, identifyProjects ? 800 : 400), source: 'cursor',
+              ...(identifyProjects ? { session: id } : {}) };
           if (b.steer === 1) prompt.steer = true;
+          const exchange = pairReply(lastReply, prompt, id, 'cursor', project.prompts.length);
+          if (exchange) (project.exchanges ||= []).push(exchange);
+          lastReply = undefined;
           project.prompts.push(prompt);
           project.promptCount++;
           project.hours[at.getHours()]++;
           active = true;
         } else if (b.t === 2) {
+          if (identifyProjects && !sub && typeof b.txt === 'string' && b.txt.trim()) lastReply = { agent: cleanAgent(b.txt) };
           const input = num(b.i), output = num(b.o), tokens = input + output;
           project.tokens.input += input;
           project.tokens.output += output;

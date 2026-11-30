@@ -76,6 +76,8 @@
     if (field === 'overview.summary') return { unit: 'words', max: L.summary || 30 };
     if (field === 'overview.goal') return { unit: 'words', max: L.goal || 25 };
     if (field === 'overview.achievement') return { unit: 'words', max: L.achievement || 30 };
+    if (field === 'overview.interaction') return { unit: 'words', max: 25 };
+    if (field === 'overview.didntWork' || field === 'overview.nextMonth') return { unit: 'words', max: 22 };
     if (field === 'project.summary') return { unit: 'words', max: L.summaryWords || 35 };
     if (field === 'example.task') return { unit: 'words', max: L.taskWords || 24 };
     if (field === 'example.detail') return { unit: 'words', max: L.detailWords || 52 };
@@ -90,6 +92,7 @@
     if (field === 'example.detail') return 'Add detail…';
     if (field === 'example.basis') return 'Add evidence…';
     if (field === 'example.withAI' || field === 'example.withoutAI') return 'Add time…';
+    if (field === 'overview.didntWork' || field === 'overview.nextMonth') return 'Add item…';
     return 'Click to edit';
   }
 
@@ -100,9 +103,7 @@
     var k = el.getAttribute('data-k');
     var i = el.getAttribute('data-i');
     if (field === 'title' || field === 'periodLabel') return field;
-    if (field === 'overview.summary' || field === 'overview.goal' || field === 'overview.achievement') {
-      return 'overview.' + field.slice(9);
-    }
+    if (field.indexOf('overview.') === 0) return i == null ? field : field + '.' + i;
     if (field === 'project.name') return 'projects.' + k + '.name';
     if (field === 'project.summary') return 'projects.' + k + '.report.summary';
     if (field === 'usedFor' || field === 'didntWork' || field === 'nextMonth') {
@@ -161,6 +162,10 @@
     if (!S.draft) return '';
     if (field === 'title') return S.draft.title || (S.info && S.info.defaultTitle) || '';
     if (field === 'periodLabel') return S.draft.periodLabel || (S.info && S.info.defaultPeriodLabel) || '';
+    if (field === 'overview.interaction') return S.draft.monthly?.interaction || '';
+    if (field === 'overview.didntWork' || field === 'overview.nextMonth') {
+      return S.draft.monthly?.[field.slice(9)]?.[Number(i)] || '';
+    }
     if (field.indexOf('overview.') === 0) {
       return (S.draft.overview && S.draft.overview[field.slice(9)]) || '';
     }
@@ -190,6 +195,13 @@
     if (field === 'periodLabel') {
       var defPeriod = (S.info && S.info.defaultPeriodLabel) || '';
       S.draft.periodLabel = value === defPeriod ? '' : value;
+      return;
+    }
+    if (field === 'overview.interaction' || field === 'overview.didntWork' || field === 'overview.nextMonth') {
+      S.draft.monthly ||= { interaction: '', didntWork: [], nextMonth: [] };
+      var key = field.slice(9);
+      if (key === 'interaction') S.draft.monthly[key] = value;
+      else S.draft.monthly[key][Number(i)] = value;
       return;
     }
     if (field.indexOf('overview.') === 0) {

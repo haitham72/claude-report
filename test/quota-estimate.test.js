@@ -65,19 +65,19 @@ test('estimateQuickWorkload handles empty input, full prompt slices, lightweight
   assert.ok(fullOpusMax.peuHigh > fullHaikuLow.peuHigh * 5);
 
   assert.equal(lite.requests, 2);
-  assert.equal(lite.requestsMax, 3);
+  assert.equal(lite.requestsMax, undefined);
   assert.ok(lite.tokensIn > 0 && lite.peuLow > 0 && lite.peuHigh > lite.peuLow);
 });
 
-test('a long prompt can trigger another project request even when there are few prompts', () => {
+test('a long prompt changes workload without another project request', () => {
   const [project] = [{ name: 'alpha', prompts: [{ text: 'Evidence word. '.repeat(205), at: '2026-03-10T10:00:00Z' }] }];
   const drafts = estimateQuickWorkload([project], { overview: false });
   const complete = estimateQuickWorkload([project]);
   assert.equal(drafts.requests, 1);
-  assert.equal(drafts.requestsMax, 2);
-  assert.ok(drafts.tokensInHigh > drafts.tokensIn);
+  assert.equal(drafts.requestsMax, undefined);
+  assert.equal(drafts.tokensInHigh, drafts.tokensIn);
   assert.equal(complete.requests, 2);
-  assert.equal(complete.requestsMax, 3);
+  assert.equal(complete.requestsMax, undefined);
   assert.ok(complete.tokensIn > drafts.tokensIn);
 });
 

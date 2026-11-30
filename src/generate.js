@@ -1,5 +1,7 @@
 'use strict';
 
+const { CLAIMS, sampleExchanges, withoutAgentQuotes } = require('./exchanges');
+
 // Turns scanned prompts into the per-project report shape render.js consumes,
 // by asking the selected model through an injected `run` function.
 const fs = require('fs');
@@ -7,7 +9,7 @@ const path = require('path');
 const { scrubDeep } = require('./scan');
 const { summarizeGit } = require('./git-evidence');
 
-const LIMITS = { summaryWords: 35, taskWords: 24, detailWords: 52, basisWords: 28, usedFor: 8, didntWork: 5, nextMonth: 4, examples: 8, itemWords: 32, promptNoteWords: 24 };
+const LIMITS = { summaryWords: 35, taskWords: 18, detailWords: 25, basisWords: 20, usedFor: 6, didntWork: 3, nextMonth: 3, examples: 5, itemWords: 22, promptNoteWords: 24 };
 
 const SHAPE = '{"project": string, "summary": string, "usedFor": [string], "examples": [{"task": string, "status": "requested" | "recorded" | "verified", "detail": string, "basis": string}], "didntWork": [string], "nextMonth": [string], "promptNote": string}';
 
@@ -22,14 +24,6 @@ function expandedProjectWords(report) {
   return [...(report?.usedFor || []), ...(report?.didntWork || []), ...(report?.nextMonth || []),
     ...(report?.examples || []).flatMap(({ task, detail, basis }) => [task, detail, basis])]
     .reduce((total, text) => total + countWords(text), 0);
-}
-
-function detailTarget(slice, previousWords) {
-  const evidence = [...slice.prompts.map(({ text }) => text), ...(slice.git?.commits || []).map(({ subject }) => subject)];
-  const words = evidence.reduce((total, text) => total + countWords(text), 0);
-  if (words < 200) return 0;
-  const target = previousWords ? Math.round(previousWords * 1.7) : Math.max(180, Math.round(words * 0.55));
-  return Math.min(520, Math.round(words * 0.8), target);
 }
 
 function sliceProject(project, { maxPrompts = 60, maxChars = Infinity } = {}) {
@@ -53,6 +47,12 @@ function sliceProject(project, { maxPrompts = 60, maxChars = Infinity } = {}) {
     .slice().sort((a, b) => b.at.localeCompare(a.at)).slice(0, 30).filter((t) => (seen += t.text.length + 16) <= maxChars * 0.15)
     .map((t) => `${t.at.slice(0, 10)} ${t.text}`);
   const titleChars = titles.reduce((n, t) => n + t.length + 4, 0);
+  const promptByTurn = new Map(kept.map((p) => [JSON.stringify([p.at, p.session, p.source || 'claude']), p]));
+  const exchanges = sampleExchanges((project.exchanges || []).map((exchange) => {
+    const prompt = promptByTurn.get(JSON.stringify([exchange.at, exchange.session, exchange.source]));
+    return { ...exchange, ...(prompt ? { user: prompt.text.slice(0, 150) } : {}) };
+  }), { maxChars: Math.min(5000, Math.floor(maxChars * 0.1)) });
+  const exchangeChars = exchanges.length ? JSON.stringify(exchanges).length : 0;
   const note = typeof project.note === 'string' ? project.note.trim() : '';
   return {
     project: project.name,
@@ -62,8 +62,10 @@ function sliceProject(project, { maxPrompts = 60, maxChars = Infinity } = {}) {
     sessions: project.sessions,
     ...(sampledInterruptions.length ? { interruptions: sampledInterruptions } : {}),
     ...(titles.length ? { titles } : {}),
+    ...(exchanges.length ? { exchanges } : {}),
     prompts: picked.map((p) => ({
-      at: p.at, text: p.text.slice(0, Math.floor((maxChars - titleChars) / Math.max(1, picked.length))), source: p.source || 'claude'
+      at: p.at, text: p.text.slice(0, Math.max(0, Math.floor((maxChars - titleChars - exchangeChars) / Math.max(1, picked.length)))),
+      source: p.source || 'claude', ...(p.session ? { session: p.session } : {})
     }))
   };
 }
@@ -74,21 +76,16 @@ function skillBody(name) {
   return fs.readFileSync(path.join(__dirname, '..', 'skills', name, 'SKILL.md'), 'utf8').replace(/^---[\s\S]*?---\s*/, '');
 }
 
-function buildProjectPrompt(slice, { estimateTime = false, previousWords, draft } = {}) {
-  const target = detailTarget(slice, previousWords);
-  const coverage = target
-    ? `Aim for about ${target} words across usedFor, examples, didntWork and nextMonth when the evidence supports them. Put most of the detail in the examples. For substantial examples, write 30 to 50 words in detail alone. Name what changed or was requested, why it mattered, and what was verified or left open. Keep the summary brief.`
-    : 'Keep the summary brief. Include every distinct example and detail supported by the available evidence.';
+function buildProjectPrompt(slice, { estimateTime = false } = {}) {
   const timing = estimateTime ? [
     'Time estimates are enabled. For each concrete example, also return withoutAIMinutes and withAIMinutes.',
     'Estimate the effort for the same task scope with and without AI in whole minutes. Include work the person still had to do, including review or rework when evident.',
     'Use approximate, conservative values. Set both fields to null if the task is too vague to estimate, and for any example whose status is requested, because no completed work is recorded for it. These are estimates, so never present them as observed time.'
   ].join(' ') : 'Leave time and savings out of the report.';
   const context = slice.titles ? 'The titles list is one line per session, for orientation only. It is not evidence of work done and never a source to quote.' : '';
-  const prompt = [skillBody('project-ai-report'), coverage, ...(context ? [context] : []), limitsText(), timing, '', '## This project', JSON.stringify(slice)];
-  if (draft) prompt.push('', '## Revise the first draft',
-    `The draft has ${expandedProjectWords(draft)} expanded words. Return the full report with about ${target} supported expanded words. Preserve the distinct examples and their sources. Add omitted requirements, decisions, corrections, tests and open questions. For each substantial example, write a detail paragraph of at least two complete sentences. Use facts from the project evidence above.`,
-    JSON.stringify(draft));
+  const prompt = [skillBody('project-ai-report'), ...(context ? [context] : []),
+    ...(slice.exchanges ? [CLAIMS, 'When exchanges support a pattern, use promptNote to describe the user’s reaction in your own words.'] : []),
+    limitsText(), timing, '', '## This project', JSON.stringify(slice)];
   return prompt.join('\n');
 }
 
@@ -184,7 +181,7 @@ function normalise(obj, projectName, { allowEmpty = false, estimateTime = false 
 
 function parseReport(text, projectName, options) {
   try {
-    return normalise(extractJson(text, '{'), projectName, options);
+    return normalise(withoutAgentQuotes(extractJson(text, '{'), options?.exchanges), projectName, options);
   } catch {
     return null;
   }
@@ -234,34 +231,25 @@ async function generateReports({
       const key = p.id || p.name;
       progress({ project: p.name, status: 'gathering' });
       try {
-        const summarize = async (slice, draft) => {
-          progress({ project: p.name, status: 'working', detail: draft ? 'Expanding project details' : slice.prompts.length + ' evidence prompts' });
-          const prompt = buildProjectPrompt(slice, { estimateTime, previousWords: p.previousExpandedWords, draft });
+        const summarize = async (slice) => {
+          progress({ project: p.name, status: 'working', detail: slice.prompts.length + ' evidence prompts' });
+          const prompt = buildProjectPrompt(slice, { estimateTime });
           const text = await run({ ...models.project, kind: 'project', label: p.name, prompt, estimateTime, maxOutputTokens, signal });
           signal?.throwIfAborted();
-          const report = parseReport(text, p.name, parseOptions);
+          const report = parseReport(text, p.name, { ...parseOptions, exchanges: slice.exchanges });
           if (!report) throw new Error('Model returned unusable report JSON');
           return report;
         };
         let slice = sliceProject(p, { maxPrompts: local ? localMaxPrompts : 60, maxChars: local ? localInputChars : 36000 });
-        let report, retried = false;
+        let report;
         try {
           report = await summarize(slice);
         } catch (first) {
           signal?.throwIfAborted();
           if (!local || !/JSON|context limit|output token|empty reply/i.test(first.message)) throw first;
           progress({ project: p.name, status: 'working', detail: 'Retrying with a shorter prompt' });
-          retried = true;
           slice = sliceProject(p, { maxPrompts: Math.max(1, Math.floor(localMaxPrompts / 2)), maxChars: Math.floor(localInputChars * 0.55) });
           report = await summarize(slice);
-        }
-        const words = expandedProjectWords(report);
-        const target = detailTarget(slice, p.previousExpandedWords);
-        if (!retried && words < Math.min(350, target * 0.86)) {
-          try {
-            const expanded = await summarize(slice, report);
-            if (expanded.examples.length >= report.examples.length && expandedProjectWords(expanded) > words) report = expanded;
-          } catch { signal?.throwIfAborted(); }
         }
         results[key] = report;
         progress({ project: p.name, status: 'done' });
@@ -299,5 +287,5 @@ async function generateReports({
 }
 
 module.exports = { LIMITS, SHAPE, STATUSES, limitsText, sliceProject, buildProjectPrompt, buildFinalPrompt, normalise, usableExamples, extractJson,
-  parseReport, parseReportList, generateReports, expandedProjectWords, detailTarget,
+  parseReport, parseReportList, generateReports, expandedProjectWords,
   parseJsonObject: (text) => extractJson(text, '{') };

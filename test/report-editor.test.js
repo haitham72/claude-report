@@ -124,9 +124,8 @@ test('durationError, normaliseDuration, and DURATION regex validate and normalis
 });
 
 test('defaultTitle and defaultPeriodLabel mirror report template defaults', () => {
-  assert.equal(defaultTitle([]), 'AI report');
-  assert.equal(defaultTitle([{ name: 'Alpha' }, { name: 'Beta' }]), 'AI report · Alpha, Beta');
-  assert.equal(defaultTitle([{ name: 'A' }, { name: 'B' }, { name: 'C' }, { name: 'D' }]), 'AI report');
+  assert.equal(defaultTitle([]), 'Monthly AI achievement report');
+  assert.equal(defaultTitle([{ name: 'Alpha' }, { name: 'Beta' }]), 'Monthly AI achievement report');
   assert.equal(defaultPeriodLabel({ label: 'October 2026', range: '1 Oct to 31 Oct' }), 'October 2026 · 1 Oct to 31 Oct');
   assert.equal(defaultPeriodLabel({ label: '30 Oct – 2 Nov 2026', range: '30 Oct – 2 Nov 2026', dateRange: { from: '2026-10-30', to: '2026-11-02' } }), '30 Oct – 2 Nov 2026');
 });

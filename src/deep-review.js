@@ -4,6 +4,7 @@ const { projectKey } = require('./report-revision');
 const { scrubDeep } = require('./scan');
 const { parseJsonObject } = require('./generate');
 const { CONTEXT_LIMIT } = require('./request-budget');
+const { CLAIMS, sampleExchanges, withoutAgentQuotes } = require('./exchanges');
 
 const EFFORTS = ['low', 'medium', 'high'];
 const SCOPE = {
@@ -25,6 +26,9 @@ const string = { type: 'string' };
 const object = (properties) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
 const observations = { type: 'array', items: object({ id: string, quote: string, text: string }) };
 const SCHEMA = object({ summary: string, strengths: observations, opportunities: observations, rewrite: string, contextNote: string });
+const INTERACTION_SCHEMA = object({ ...SCHEMA.properties, interaction: object({
+  pattern: string, observations: { type: 'array', items: object({ id: string, text: string }) }
+}) });
 
 const tokens = (data) => Math.ceil(Buffer.byteLength(JSON.stringify(data), 'utf8') / 3);
 const clip = (text, max) => typeof text === 'string' ? text.trim().split(/\s+/).slice(0, max).join(' ') : '';
@@ -40,14 +44,22 @@ function outputBudget(context = 8192) {
 
 function prepareReview(project, git = {}) {
   const sessions = new Map();
+  const promptIds = new Map();
   const rows = project.prompts.map((prompt, index) => {
     const session = prompt.source + '/' + prompt.session;
     if (!sessions.has(session)) sessions.set(session, 'S' + (sessions.size + 1));
-    return { id: 'P' + (index + 1), at: prompt.at, session: sessions.get(session),
+    const id = 'P' + (index + 1);
+    promptIds.set(JSON.stringify([prompt.at, prompt.session, prompt.source]), id);
+    return { id, at: prompt.at, session: sessions.get(session),
       source: prompt.source, words: prompt.words, text: prompt.text };
+  });
+  const exchanges = (project.exchanges || []).flatMap((entry) => {
+    const promptId = promptIds.get(JSON.stringify([entry.at, entry.session, entry.source]));
+    return promptId ? [{ at: entry.at, source: entry.source, kind: entry.kind, agent: entry.agent, correction: entry.correction, promptId }] : [];
   });
   return {
     id: projectKey(project), name: project.name, rows, git,
+    ...(exchanges.length ? { exchanges } : {}),
     stats: { prompts: rows.length, sessions: sessions.size, words: rows.reduce((sum, row) => sum + row.words, 0) }
   };
 }
@@ -117,8 +129,8 @@ function planReview(review, budget) {
   return { chunks: pack(groups, budget), split: splitSessions ? 'session batches' : 'whole sessions', fragments };
 }
 
-function assessment(text, rows) {
-  const obj = parseJsonObject(text);
+function assessment(text, rows, exchanges = []) {
+  const obj = withoutAgentQuotes(parseJsonObject(text), exchanges);
   if (!obj || typeof obj.summary !== 'string') throw new Error('Model returned an unusable Deep review');
   const sources = rows.map((row) => ({ id: row.id, text: normalize(row.text) }));
   const check = (items) => (Array.isArray(items) ? items : []).flatMap((item) => {
@@ -130,7 +142,14 @@ function assessment(text, rows) {
     const note = clip(item?.text, 32);
     return row && note ? [{ id: row.id, quote, text: scrubDeep(note) }] : [];
   }).slice(0, 3);
+  const agentIds = new Set(exchanges.map(({ id }) => id));
+  const interaction = (Array.isArray(obj.interaction?.observations) ? obj.interaction.observations : []).flatMap((item) => {
+    const id = normalize(item?.id).toUpperCase();
+    const note = scrubDeep(clip(item?.text, 25));
+    return agentIds.has(id) && note ? [{ id, text: note }] : [];
+  }).slice(0, 3);
   return { summary: scrubDeep(clip(obj.summary, 35)), strengths: check(obj.strengths), opportunities: check(obj.opportunities),
+    interaction, pattern: interaction.length ? scrubDeep(clip(obj.interaction?.pattern, 30)) : '',
     rewrite: scrubDeep(clip(obj.rewrite, 65)), contextNote: scrubDeep(clip(obj.contextNote, 90)) };
 }
 
@@ -148,6 +167,7 @@ function finishAssessment(findings, review, plan) {
     return [...unique.values()].slice(0, 3);
   };
   const strengths = select('strengths'), opportunities = select('opportunities');
+  const interaction = select('interaction');
   const supported = strengths.length || opportunities.length;
   const cited = new Set([...strengths, ...opportunities].map((item) => item.id));
   const references = review.rows.filter((row) => cited.has(row.id)).map(({ id, at, session, source }) => ({ id, at, session, source }));
@@ -160,12 +180,16 @@ function finishAssessment(findings, review, plan) {
     opportunityItems: opportunities.map(({ id, quote, text }) => ({ id, quote, text })),
     rewrite: supported ? findings.find((item) => (item.strengths.length || item.opportunities.length) && item.rewrite)?.rewrite || '' : '',
     contextNote: supported ? findings.find((item) => (item.strengths.length || item.opportunities.length) && item.contextNote)?.contextNote || '' : '',
+    ...(interaction.length ? { interaction: { pattern: findings.find((item) => item.pattern)?.pattern || '', observations: interaction } } : {}),
     ...review.stats, split: plan.split, batches: plan.batches, fragments: plan.fragments, references
   };
 }
 
 function projectPlan(review, budget, level = 'low', evidence) {
-  const payload = { project: review.name, depth: level, ...(evidence && { projectEvidence: evidence }) };
+  const exchanges = sampleExchanges(review.exchanges, { count: 30, maxLength: 600, maxChars: Math.floor(budget * 0.3) })
+    .map(({ correction, ...exchange }, index) => ({ ...exchange, id: 'A' + (index + 1) }));
+  const payload = { project: review.name, depth: level, ...(evidence && { projectEvidence: evidence }),
+    ...(exchanges.length ? { exchanges } : {}) };
   const rowBudget = budget - tokens(payload);
   const plan = planReview(review, rowBudget);
   return { payload, rowBudget, ...plan, tokens: plan.chunks.reduce((sum, rows) => sum + tokens({ ...payload, rows }), 0) };
@@ -179,9 +203,15 @@ async function auditProject({ review, level = 'low', plan, run, model, budget, c
     try {
       const instructions = plan.payload.projectEvidence
         ? ' Use project documents and changed files as secondary context. Cite only exact excerpts of user messages from rows in the quote fields, with their prompt IDs. In contextNote, explain what the project context adds to a supported observation. Leave it empty if there is no clear link. Keep raw source code out of your answer and distinguish repository changes from verified outcomes.' : '';
-      const prompt = RUBRIC + instructions + '\n\nEvidence JSON:\n' + JSON.stringify({ ...plan.payload, rows });
+      const { exchanges, ...payload } = plan.payload;
+      const promptIds = new Set(rows.map(({ id }) => id));
+      const paired = (exchanges || []).filter(({ promptId }) => promptIds.has(promptId));
+      const chooseInteraction = paired.length
+        ? ' ' + CLAIMS + ' Return interaction as {"pattern":"","observations":[{"id":"A1","text":"observation about the user response"}]}. Cite only A IDs from exchanges and describe the corresponding user response. Leave it empty if unsupported.' : '';
+      const prompt = RUBRIC + instructions + chooseInteraction + '\n\nEvidence JSON:\n' +
+        JSON.stringify({ ...payload, rows, ...(paired.length ? { exchanges: paired } : {}) });
       findings.push(assessment(await run({ ...model, kind: 'deep-review', depth: level, label: review.name + ' · Deep ' + level,
-        prompt, schema: SCHEMA, maxOutputTokens: outputBudget(context), signal }), rows));
+        prompt, schema: paired.length ? INTERACTION_SCHEMA : SCHEMA, maxOutputTokens: outputBudget(context), signal }), rows, paired));
     } catch (error) {
       if (!retry || !CONTEXT_LIMIT.test(error.message)) throw error;
       const smaller = Math.floor(Math.min(plan.rowBudget, tokens(rows)) * 0.65);

@@ -33,7 +33,7 @@ function fixture() {
   b('main', 'u1', 1, '2026-05-10T08:00:00.000Z', { text: 'add a login page, key sk-ant-api03-abcdefghijklmnopqrstuvwxyz123456' });
   b('main', 'sim', 1, '2026-05-10T08:00:30.000Z', { text: 'automated bubble', isSimulatedMsg: true });
   b('main', 'steer', 1, '2026-05-10T08:01:30.000Z', { text: 'keep the current route', isSteer: true });
-  b('main', 'a1', 2, '2026-05-10T08:01:00.000Z', { tokenCount: { inputTokens: 100, outputTokens: 40 } });
+  b('main', 'a1', 2, '2026-05-10T08:01:00.000Z', { text: 'The sample route was changed.', tokenCount: { inputTokens: 100, outputTokens: 40 } });
   b('main', 'a2', 2, '2026-05-10T08:02:00.000Z', { tokenCount: { inputTokens: 10, outputTokens: 5 } });
   b('main', 'a3', 2, '2026-05-10T08:03:00.000Z');
   b('kid', 'k1', 1, '2026-05-10T08:04:00.000Z', { text: 'subagent brief' });
@@ -56,6 +56,8 @@ test('aggregates a project from composer workspace; subcomposers add no sessions
   assert.strictEqual(p.sessions, 2); // main + the bubble-URI fallback composer; kid and bon excluded
   assert.strictEqual(p.promptCount, 3); // main u1 and steer + nows w1
   assert.deepStrictEqual(p.prompts.filter((prompt) => prompt.steer).map((prompt) => prompt.text), ['keep the current route']);
+  assert.deepStrictEqual(p.exchanges.map(({ agent, kind, userPromptIndex }) => [agent, kind, userPromptIndex]),
+    [['The sample route was changed.', 'steer', 1]]);
   assert.ok(p.prompts.every((x) => x.source === 'cursor'));
   assert.strictEqual(p.tokens.turns, 4); // 3 main + kid (its tokens still count)
   assert.strictEqual(p.tokens.input, 117);

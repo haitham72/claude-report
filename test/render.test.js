@@ -27,7 +27,8 @@ function mount(data, { hash = '', details = [], edit = false } = {}) {
     addEventListener(event, listener) { appListeners[event] = listener; },
     querySelectorAll: (selector) => selector === 'details' ? details : []
   };
-  const elements = { 'report-data': { textContent: dataScript }, 'chart-project': picker, chart: svg, legend, 'chart-table': table, app };
+  const appendix = { open: false, addEventListener() {}, setAttribute(name) { this[name] = true; }, removeAttribute(name) { delete this[name]; } };
+  const elements = { 'report-data': { textContent: dataScript }, 'chart-project': picker, chart: svg, legend, 'chart-table': table, app, appendix };
   const windowListeners = {};
   const scrollCalls = [];
   const win = {
@@ -205,7 +206,9 @@ test('git evidence is capped per project, shown in UTC and flags an unknown auth
   const git = { count: 25, first: '2026-11-18T16:15:02+04:00', last: '2026-11-18T16:15:02+04:00', repositories: [{ name: 'repo', commits, authorUnknown: true }, { name: 'gone', commits: [], unavailable: true }] };
   const { app } = mount({ days: [], projects: [{ name: 'G', tokens: 1, git }] });
   assert.match(app.innerHTML, /2026-11-18 12:15Z/);
-  assert.match(app.innerHTML, /Show 5 more commits/);
+  assert.match(app.innerHTML, /Showing 5 of 25 commits/);
+  assert.match(app.innerHTML, /Change 4<\/li>/);
+  assert.doesNotMatch(app.innerHTML, /Change 5<\/li>/);
   assert.match(app.innerHTML, /author email not set/);
   assert.match(app.innerHTML, /gone · Git history unavailable/);
   assert.match(app.innerHTML, /25 commits/);
@@ -224,14 +227,20 @@ test('duplicate repository paths produce one commit in the KPI and evidence', ()
   assert.strictEqual(app.innerHTML.match(/Add fixture/g)?.length, 1);
 });
 
-test('busy reports list every project and open everything for print', () => {
+test('the appendix starts closed, stays closed for default PDF, and opens for the detailed PDF', () => {
   const projects = Array.from({ length: 9 }, (_, i) => ({ name: 'P' + i, tokens: 100 - i, report: report([example({ status: 'recorded' })]) }));
   const opened = [{ open: false }, { open: false }];
   const { app } = mount({ days: [], projects }, { hash: '#print', details: opened });
   assert.doesNotMatch(app.innerHTML, /more projects/);
   assert.match(app.innerHTML, /id="p-P8"/);
   assert.match(app.innerHTML, /id="tgl"/);
+  assert.match(app.innerHTML, /id="appendix" class="card appendix">/);
+  assert.deepEqual(opened.map((item) => item.open), [false, false]);
+  const detail = mount({ days: [], projects }, { hash: '#print-details', details: opened });
+  assert.equal(detail.elements.appendix['data-print-details'], true);
   assert.deepEqual(opened.map((item) => item.open), [true, true]);
+  detail.windowListeners.afterprint[0]();
+  assert.deepEqual(opened.map((item) => item.open), [false, false]);
   assert.equal(mount({ days: [], projects: [projects[0]] }).app.innerHTML.includes('id="tgl"'), false);
   // Project cards start collapsed, even when the report has a single project.
   assert.match(mount({ days: [], projects: [projects[0]] }).app.innerHTML, /class="card proj" id="p-P0" style="--pc:var\(--c0\)">/);
@@ -257,13 +266,13 @@ test('report text colours meet WCAG AA contrast in light and dark', () => {
   }
 });
 
-test('advice is its own section with official links only, and collapsed rows carry an icon', () => {
+test('the coaching section contains advice with official links and project rows carry an icon', () => {
   const advice = { strength: { text: 'Goals first.', evidence: 'a: stated up front.' }, watch: { text: 'Very short asks.', evidence: 'a: repeated.', topic: 'context' },
     habit: { text: 'Say what you tried.', topic: 'context' }, firstLook: true, prompts: 4,
     links: [{ title: 'Prompting best practices', url: 'https://platform.claude.com/docs/x' }, { title: 'Bad', url: 'https://evil.example/x' }] };
   const data = buildData({ month: '2026-11', scan, reports: { 'a</script>b': report([example()]) }, overview: { summary: 's', goal: 'g', achievement: 'a', advice }, now: new Date(2026, 10, 18) });
   const html = mount(data).app.innerHTML;
-  assert.ok(html.includes('id="advice"') && html.includes('href="#advice"') && html.includes('First look · 4 prompts'));
+  assert.ok(html.includes('id="advice"') && html.includes('href="#coaching"') && html.includes('First look · 4 prompts'));
   assert.ok(html.indexOf('id="advice"') > html.indexOf('id="projects"') && !html.slice(html.indexOf('id="overview"'), html.indexOf('id="usage"')).includes('Strength'));
   assert.ok(html.includes('href="https://platform.claude.com/docs/x"') && !html.includes('evil.example'));
   assert.ok(/class="pico"[^>]*><svg/.test(html));
@@ -307,7 +316,7 @@ test('header falls back to the default title and subtitle when title and periodL
     projects: [{ name: 'Alpha', tokens: 10 }, { name: 'Beta', tokens: 5 }]
   };
   const page = mount(legacy);
-  assert.ok(page.app.innerHTML.includes('<h1>AI report · Alpha, Beta</h1>'));
+  assert.ok(page.app.innerHTML.includes('<h1>Monthly AI achievement report</h1>'));
   assert.ok(page.app.innerHTML.includes('<p class="sub"><b>sam</b> · November 2026 · 1 Nov to 18 Nov</p>'));
   assert.strictEqual(page.sandbox.document.title, undefined);
 
@@ -324,7 +333,7 @@ test('header falls back to the default title and subtitle when title and periodL
       { name: 'Delta', tokens: 3 }
     ]
   });
-  assert.ok(customRangeNoUser.app.innerHTML.includes('<h1>AI report</h1>'));
+  assert.ok(customRangeNoUser.app.innerHTML.includes('<h1>Monthly AI achievement report</h1>'));
   assert.ok(customRangeNoUser.app.innerHTML.includes('<p class="sub">31 Oct to 2 Nov 2026</p>'));
 });
 
@@ -403,12 +412,12 @@ test('without CLAUDE_REPORT_EDIT, rendered HTML contains zero edit hooks and mat
     assert.ok(!app.innerHTML.includes(needle), `unexpected ${needle} in app.innerHTML`);
     assert.ok(!staticPart.includes(needle), `unexpected ${needle} in static HTML`);
   }
-  assert.ok(app.innerHTML.includes('<h1>AI report</h1>'));
+  assert.ok(app.innerHTML.includes('<h1>Monthly AI achievement report</h1>'));
   assert.ok(app.innerHTML.includes('<p class="sub"><b>sam</b> · November 2026 · 1 Nov to 2 Nov</p>'));
   assert.ok(app.innerHTML.includes('<div class="ov-row ov-achievement"><dt>Achievement</dt><dd>Cut turnaround.<p class="outcome">Across 6 examples: 1 verified · 4 recorded · 1 requested only</p></dd></div>'));
   assert.ok(!app.innerHTML.includes('more projects'));
-  assert.ok(app.innerHTML.includes('<section class="block" id="advice">'));
-  assert.ok(app.innerHTML.includes('<section class="block" id="prompting">'));
+  assert.ok(app.innerHTML.includes('<section class="block" id="coaching">'));
+  assert.ok(app.innerHTML.includes('<div id="advice">') && app.innerHTML.includes('<div id="prompting"'));
   assert.ok(!app.innerHTML.includes('id="p-proj-alpha" style="--pc:var(--c0)" open'));
 });
 

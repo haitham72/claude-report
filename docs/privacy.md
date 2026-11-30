@@ -22,6 +22,7 @@ Claude Report is built to work on your computer. This page lists exactly what it
 | `localhost:1234` and `localhost:11434` | Only when you choose Local: the model list from LM Studio or Ollama |
 
 Report evidence comes from prompts, activity counts, Git commit metadata and time you supply.
+During a report scan, the extension also samples preceding assistant replies from Claude Code, Codex and Cursor. It strips code fences, diff lines and long paths, applies the same secret redaction, discards environment leaks and clips the reply. Those excerpts may go through the selected model hook and be saved locally in `report-evidence.json` for enhancement and project-level Ask. Report data, HTML and PDF carry paraphrased interaction findings.
 
 ## What it writes
 

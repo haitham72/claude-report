@@ -23,7 +23,7 @@ function buildEditorHtml(previewData) {
 
 // The Edit button lives only in this tab: the exported file is renderHtml alone.
 const VIEW_CHROME = '<style>.cr-edit{position:fixed;right:18px;bottom:18px;z-index:20;appearance:none;border:1px solid var(--line);' +
-  'background:var(--accent);color:#fff;font:600 13px/1 var(--font);padding:10px 16px;border-radius:999px;cursor:pointer;' +
+  'background:var(--accent);color:var(--bg);font:600 13px/1 var(--font);padding:10px 16px;border-radius:999px;cursor:pointer;' +
   'box-shadow:0 4px 14px rgba(0,0,0,.18)}.cr-edit:hover{filter:brightness(1.08)}.cr-edit:focus-visible{outline:2px solid var(--accent);outline-offset:2px}' +
   '@media print{.cr-edit{display:none}}</style>' +
   '<button type="button" class="cr-edit" id="cr-edit" title="Edit text in place and comment on sections">✎ Edit report</button>' +

@@ -13,7 +13,8 @@ const { detectHost, defaultSource } = require('./src/host');
 const { readPlanHistory } = require('./src/plan-history');
 const { planInstall, applyInstall, applyUninstall, installRuntime, migrateLegacy, isConnected, isWired, hookPathOf, pruneRuntimes } = require('./src/install');
 const { writeFileAtomic } = require('./src/atomic');
-const { generateReports, expandedProjectWords } = require('./src/generate');
+const { generateReports } = require('./src/generate');
+const { onePage, evidenceStatus } = require('./src/one-page');
 const { buildData, renderHtml, renderDocument, withExampleHours } = require('./src/render');
 const { wrapForWebview } = require('./src/webview');
 const { accountUsername } = require('./src/user');
@@ -634,7 +635,7 @@ async function newSession() {
 
 // --- exporting a finished report -------------------------------------------
 
-const EXPORT_KEYS = ['save', 'outlook', 'format', 'to', 'folder', 'estimateTime', 'depth', 'deepEffort'];
+const EXPORT_KEYS = ['save', 'outlook', 'format', 'to', 'folder', 'includeDetails', 'estimateTime', 'depth', 'deepEffort'];
 const REPORT_CHOICE_KEYS = ['estimateTime', 'depth', 'deepEffort'];
 
 function exportOptions() {
@@ -646,6 +647,7 @@ function exportOptions() {
   return {
     save: c.get('export.save') !== false,
     outlook: c.get('export.outlook') === true,
+    includeDetails: c.get('export.includeDetails') === true,
     estimateTime: choice('estimateTime') === true,
     depth: choice('depth') === 'deep' ? 'deep' : 'quick',
     deepEffort: DEEP_EFFORTS.includes(effort) ? effort : 'medium',
@@ -707,7 +709,8 @@ async function exportSavedReport(month, run, manual) {
   const started = Date.now();
   // Up to three projects: name the file after them, not the person.
   const names = (data.projects || []).map((p) => p.name).filter(Boolean);
-  const res = await exportReport({ month, label: data.label, user: names.length && names.length <= 3 ? names.join(' ') : data.user, overview: data.overview, htmlPath: path.join(dir, 'report.html'), htmlContent: renderDocument(data), options, home: dir, run });
+  const monthly = onePage(data, evidenceStatus);
+  const res = await exportReport({ monthly, month, label: data.label, user: names.length && names.length <= 3 ? names.join(' ') : data.user, overview: data.overview, htmlPath: path.join(dir, 'report.html'), htmlContent: renderDocument(data), options, home: dir, run });
   log('export ' + (run || month) + ' finished in ' + formatDuration(Math.max(0, Date.now() - started)));
   (res.notes || []).forEach((n) => log(`export: ${n}`));
 
@@ -723,7 +726,7 @@ async function exportSavedReport(month, run, manual) {
   if (options.outlook && res.mail && res.mail.ok === false) {
     // Outlook could not attach by itself: open a plain draft and show the file to drag in.
     const subject = buildMessage({ template: options.subject || 'AI report, {label}, {user}', month, label: data.label, user: data.user, overview: data.overview });
-    const body = options.body ? buildMessage({ template: options.body, month, label: data.label, user: data.user, overview: data.overview }) : defaultBody({ label: data.label, user: data.user, overview: data.overview });
+    const body = options.body ? buildMessage({ template: options.body, month, label: data.label, user: data.user, overview: data.overview }) : defaultBody({ label: data.label, user: data.user, overview: data.overview, monthly });
     vscode.env.openExternal(vscode.Uri.parse(mailtoUrl({ to: options.to, subject, body })));
     vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(res.attachment));
     vscode.window.showInformationMessage('Email draft opened; drag the selected file in to attach it.');
@@ -1631,7 +1634,7 @@ async function askEditor(sidebar, ctx, req, signal) {
     throw err;
   }
   signal?.throwIfAborted();
-  const parsed = scrubDeep(parseRevision(raw, { scope, draft: req.draft, key: target.key }));
+  const parsed = scrubDeep(parseRevision(raw, { scope, draft: req.draft, key: target.key, exchanges: evidence?.exchanges }));
   const summary = tally.summary();
   const quota = compareRun({ summary, calibration: cloudState?.calibrations?.[route.cloudProvider] });
   const usage = { line: formatUsageLine(summary, quota, { scope: 'ask' }) };
@@ -1707,7 +1710,7 @@ function saveEditedReport(sidebar, ctx, draft, { revisions = [] } = {}) {
   delete metadata.events;
   delete metadata.durationMs;
   delete metadata.actualUsage;
-  if (applied.data.overview && metadata.pendingOverview) metadata.pendingOverview = false;
+  if (applied.data.overview?.summary && metadata.pendingOverview) metadata.pendingOverview = false;
   const kept = new Set((applied.data.projects || []).map(projectKey));
   const evidence = ctx.record.evidence?.filter((p) => kept.has(projectKey(p))) ?? null;
   const newRun = saveRun(HOME_DIR, applied.data, reportsByProject(applied.data.projects), renderDocument(applied.data), new Date(), {
@@ -2044,9 +2047,8 @@ async function getEnhancementEvidence(selected, record, month, cutoff, runtime) 
   const profiles = readProjectProfiles(HOME_DIR);
   const projects = selected.map((project) => {
     const key = projectKey(project);
-    const previousExpandedWords = project.report?.examples?.some((example) => example.detail) ? undefined : expandedProjectWords(project.report);
     const note = (project.id && profiles[project.id]?.note) || record.metadata?.projectNotes?.[key] || undefined;
-    return { ...captured.get(key), id: key, name: project.name, git: project.git ?? rebuilt.get(key)?.git, previousExpandedWords, ...(note ? { note } : {}) };
+    return { ...captured.get(key), id: key, name: project.name, git: project.git ?? rebuilt.get(key)?.git, ...(note ? { note } : {}) };
   });
   return { projects, evidence: [...captured.values()], rebuilt: missing.length > 0 };
 }

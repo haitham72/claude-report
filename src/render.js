@@ -7,6 +7,7 @@ const path = require('path');
 const { dayList } = require('./scan');
 const { reportBounds, dateRangeLabel } = require('./report-window');
 const { toDocument } = require('./report-document');
+const { onePage, evidenceStatus } = require('./one-page');
 
 const TEMPLATE = path.join(__dirname, '..', 'template', 'report.html');
 
@@ -64,7 +65,8 @@ function withExampleHours(report) {
 function renderHtml(data, template = fs.readFileSync(TEMPLATE, 'utf8')) {
   // "<" is escaped so no project name can close the script block it sits in.
   const json = JSON.stringify(data).replace(/</g, '\\u003c');
-  return template.replace('__DATA__', () => json);
+  return template.replace('__REPORT_SUMMARY__', () => `${onePage.toString()}\n${evidenceStatus.toString()}`)
+    .replace('__DATA__', () => json);
 }
 
 // The standalone file: the same page as renderHtml, inside a complete document.
