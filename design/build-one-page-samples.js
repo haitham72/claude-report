@@ -19,6 +19,8 @@ const duration = (minutes) => [minutes >= 60 ? Math.floor(minutes / 60) + ' h' :
 const timed = (example) => Number.isFinite(example.without) && Number.isFinite(example.withAI);
 const saved = (example) => example.without - example.withAI;
 const status = (example) => `<span class="status ${escape(example.status)}">${escape(statusLabels[example.status])}</span>`;
+const projectKey = (name) => name.toLowerCase().replaceAll(' ', '-');
+const projectTag = (name) => `<span class="project-tag" data-project="${escape(projectKey(name))}">${escape(name)}</span>`;
 const heading = (label, mark, numbered = false) =>
   `<h2><span class="${numbered ? 'number' : 'icon'}" aria-hidden="true">${escape(mark)}</span>${escape(label)}</h2>`;
 const list = (items) => `<ul class="short-list">${items.map((item) => `<li>${escape(item)}</li>`).join('')}</ul>`;
@@ -57,10 +59,11 @@ function front(data, includeCoachingLine) {
   ];
   const chips = categories.map((name) => {
     const matching = examples.filter((example) => example.category === name);
-    return `<li><b>${escape(name)} <strong>${matching.length}</strong></b><span>${escape([...new Set(matching.map((example) => example.project))].join(', '))}</span></li>`;
+    const names = [...new Set(matching.map((example) => example.project))];
+    return `<li><b>${escape(name)} <strong>${matching.length}</strong></b><div class="project-tags">${names.map(projectTag).join('')}</div></li>`;
   }).join('');
   const rows = top.map((e) => `<tr>
-    <td><strong>${escape(e.task)}</strong><small>${escape(e.project)} · ${escape(e.basis)}</small></td>
+    <td><strong>${escape(e.task)}</strong><small>${projectTag(e.project)} ${escape(e.basis)}</small></td>
     <td>${duration(e.without)}</td><td>${duration(e.withAI)}</td><td class="saved">${duration(saved(e))}</td><td>${status(e)}</td>
   </tr>`).join('');
   return `<section class="front" id="monthly" aria-label="Monthly summary">
@@ -79,18 +82,20 @@ function front(data, includeCoachingLine) {
 }
 
 function overviewAndUsage(data) {
-  const points = data.days.map((day) => data.projects.reduce((sum, p) => sum + (p.daily[day] || 0), 0));
-  const max = Math.max(...points, 1);
+  const bars = data.days.map((day) => data.projects.map(({ name, daily }) => ({ name, tokens: daily[day] || 0 })));
+  const max = Math.max(...bars.map((bar) => bar.reduce((sum, { tokens }) => sum + tokens, 0)), 1);
   return `<div class="split" id="overview">
     <section class="card overview">${heading('Overview', '≡')}
       <dl>${Object.entries(data.overview).map(([label, text]) =>
         `<div><dt>${escape(label[0].toUpperCase() + label.slice(1))}</dt><dd>${escape(text)}</dd></div>`).join('')}</dl>
     </section>
     <section class="card" id="usage">${heading('Usage by day', '▥')}
-      <p class="muted">Total tokens across all six projects</p>
-      <div class="chart" role="img" aria-label="Daily token usage, with most activity on weekdays">
-        ${points.map((point) => `<span style="--height:${point / max * 100}%"></span>`).join('')}
+      <p class="muted">Tokens by project</p>
+      <div class="chart" role="img" aria-label="Daily token usage by project, highest for Storefront and Payments API">
+        ${bars.map((bar) => `<span class="day">${bar.filter(({ tokens }) => tokens > 0).map(({ name, tokens }) =>
+          `<span data-project="${escape(projectKey(name))}" style="--height:${tokens / max * 100}%"></span>`).join('')}</span>`).join('')}
       </div><div class="chart-labels"><span>1 Nov</span><span>15 Nov</span><span>30 Nov</span></div>
+      <div class="project-tags">${data.projects.map(({ name }) => projectTag(name)).join('')}</div>
     </section>
   </div>`;
 }
@@ -103,7 +108,7 @@ function projectCard(project) {
     <p>${escape(example.detail)}</p>
   </li>`).join('');
   const tags = [...new Set(report.examples.map((example) => example.category))].join(' · ');
-  return `<article class="project"><h3>${escape(project.name)}</h3><p>${escape(report.summary)}</p>
+  return `<article class="project" data-project="${escape(projectKey(project.name))}"><h3>${escape(project.name)}</h3><p>${escape(report.summary)}</p>
     <h4>Used for</h4><p>${escape(tags)}</p><h4>Examples</h4><ul class="examples">${examples}</ul>
     ${report.didntWork.length ? `<h4>Friction</h4><p>${escape(report.didntWork[0])}</p>` : ''}
     <h4>Next month</h4><p>${escape(report.nextMonth[0])}</p></article>`;
@@ -111,7 +116,7 @@ function projectCard(project) {
 
 function details(data) {
   const repositoryCards = data.projects.flatMap((project) => project.git.repositories.map((repo) => `
-    <article class="repo"><h3>${escape(repo.name)} <small class="muted">· ${repo.commits.length} commits</small></h3>
+    <article class="repo" data-project="${escape(projectKey(project.name))}"><h3>${escape(repo.name)} <small class="muted">· ${repo.commits.length} commits</small></h3>
       <ul>${repo.commits.slice(0, 5).map(({ date, subject }) => `<li><time datetime="2026-11-${String(date).padStart(2, '0')}">${date} Nov</time><span>${escape(subject)}</span></li>`).join('')}</ul>
     </article>`)).join('');
   return `<div class="expanded">
