@@ -304,6 +304,7 @@ test('Plan usage card renders 2 providers, current session, folded earlier windo
   assert.match(html, /<div class="pw-provider">Claude<\/div>/);
   assert.match(html, /<div class="pw-provider">Codex<\/div>/);
   assert.match(html, /Current session · resets 14:00<\/span><strong>12% → 47%<\/strong>/);
+  assert.match(html, /class="pw-session" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="47" aria-label="Current session usage 47%"><span style="width:47%"><\/span><\/div>/);
   assert.match(html, /class="pw-bar"[\s\S]*class="pw-seg"[^>]*title="Alpha: 21%"/);
   assert.match(html, /background:var\(--other\)/);
   assert.match(html, /class="pw-seg pw-report"[^>]*title="Report runs: 4%"/);
@@ -318,6 +319,36 @@ test('Plan usage card renders 2 providers, current session, folded earlier windo
   assert.ok(!html.includes('<Beta>'), 'project names in Plan usage are escaped');
   assert.doesNotMatch(html, /\son[a-z]+\s*=/i, 'no inline event handlers');
   assert.doesNotMatch(html, /sess-1|sess-2/);
+});
+
+test('Plan usage no measured change shows explicit empty attribution without inventing progress', () => {
+  const now = new Date(2026, 10, 30, 12, 0).getTime();
+  const html = M.renderPlan({
+    live: null,
+    history: [],
+    now,
+    planUsage: {
+      providers: [{
+        provider: 'claude',
+        label: 'Claude',
+        current: {
+          startPct: 68,
+          endPct: 68,
+          deltaPct: 0,
+          projects: [{ name: 'Alpha', chats: 1, attributed: 0, estimated: [61, 131] }],
+          reportRuns: null,
+          notSeen: null
+        },
+        earlier: [],
+        week: null
+      }]
+    }
+  });
+  assert.match(html, /68% → 68%/);
+  assert.match(html, /class="pw-bar pw-empty"/);
+  assert.match(html, /No measured change/);
+  assert.doesNotMatch(html, /class="pw-seg"/);
+  assert.match(html, /Alpha ≈61–131% \(1 chat\)/);
 });
 
 test('Plan usage card hides provider heading when only one provider has data and never shows bare session ids', () => {

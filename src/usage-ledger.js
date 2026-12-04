@@ -306,8 +306,10 @@ function formatUsageDetail(summary, comparison, { local = false } = {}) {
     const name = friendlyModel(r.model, r.provider) || 'Model';
     const effortTag = r.effort ? ` (${r.effort})` : '';
     const reqPart = `${r.requests} ${r.requests === 1 ? 'request' : 'requests'}${r.failed ? ` (${r.failed} failed)` : ''}`;
-    const tokPart = `in ${kfmt(r.input)}, out ${kfmt(r.output)}, cache read ${kfmt(r.cacheRead)}, cache write ${kfmt(r.cacheCreate)}`;
-    lines.push(`${name}${effortTag}: ${reqPart} · ${tokPart} · ${r.units} units`);
+    const tokParts = [`in ${kfmt(r.input)}`, `out ${kfmt(r.output)}`];
+    if (r.cacheRead > 0) tokParts.push(`cache read ${kfmt(r.cacheRead)}`);
+    if (r.cacheCreate > 0) tokParts.push(`cache write ${kfmt(r.cacheCreate)}`);
+    lines.push(`${name}${effortTag}: ${reqPart} · ${tokParts.join(', ')} · ${r.units} units`);
   }
 
   if (totals.unreported > 0) {

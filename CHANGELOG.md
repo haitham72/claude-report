@@ -2,6 +2,13 @@
 
 All notable changes are listed here, newest first.
 
+## 0.12.10
+
+- **Unslop Metrics.** Shorter UI copy; less verbose runtime-log detail; zero cache fields hidden; no truth removed (`notSeen`, `estimated`, `not reported`, `failed`, `unknown`, `stale`, source limits, caveats).
+- Added `pw-session` session progress separate from `pw-bar` measured attribution. `pw-bar` `pw-empty` `No measured change`; no fake progress; `estimated` label-only.
+- Green→yellow→red gradient, moderate saturation. `--progress-green`, `--progress-yellow`, `--progress-red`, `--progress-gradient`. `pw-session`, `.pw-seg`, `.plan-track`, sparkline `trendColor`; `pw-report`/`pw-unexplained` unchanged. `role="progressbar"`.
+- Keep `USAGE_CAVEAT`, `Not seen on this computer`, `Report runs`, `Other`, `measured`, `estimated`, `not reported`, `notSeen`, `unknown`, `failed`, `stale`, `window reset`, `quota impact unavailable`.
+
 ## 0.12.9
 
 - Added a one-page monthly AI report with project colours, ranked timed examples, editable monthly notes and a collapsible Details appendix. PDF exports can include the appendix.

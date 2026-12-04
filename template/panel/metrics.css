@@ -1,4 +1,5 @@
 /* Metrics tab. Rules copied from claude-control media/main.css (MIT, lucasdonordeste). Colours come from the shell. */
+:root { --progress-green: hsl(120, 45%, 45%); --progress-yellow: hsl(48, 75%, 50%); --progress-red: hsl(0, 65%, 50%); --progress-gradient: linear-gradient(90deg, var(--progress-green) 0%, var(--progress-yellow) 55%, var(--progress-red) 100%); }
 .scope { display: flex; align-items: center; gap: 7px; padding: 15px 14px 6px; font-family: var(--mono); font-size: 9.5px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--mute2); }
 .scope .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--accent-line); box-shadow: 0 0 5px var(--accent); flex: 0 0 auto; }
 .scope .path { color: var(--mute2); opacity: .8; font-size: 9px; margin-left: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 55%; letter-spacing: .06em; }
@@ -82,8 +83,12 @@
 .pw-provider { font-family: var(--mono); font-size: 10px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--vscode-foreground); padding: 4px 0 2px; }
 .pw-row { display: flex; flex-direction: column; gap: 4px; padding: 6px 0; font: 10px var(--mono); color: var(--mute); }
 .pw-row + .pw-row { border-top: 1px solid var(--hair-soft); }
-.pw-bar { display: flex; height: 7px; overflow: hidden; border-radius: 4px; background: var(--hair); gap: 1px; }
+.pw-bar { display: flex; align-items: center; justify-content: center; height: 7px; overflow: hidden; border-radius: 4px; background: var(--hair); gap: 1px; }
+.pw-bar.pw-empty { height: auto; min-height: 7px; overflow: visible; background: transparent; }
+.pw-empty-label { font: 9px var(--mono); color: var(--mute2); }
 .pw-seg { display: block; height: 100%; min-width: 2px; flex: 0 0 auto; }
+.pw-session { display: block; height: 5px; overflow: hidden; border-radius: 4px; background: var(--hair); }
+.pw-session > span { display: block; height: 100%; border-radius: inherit; background: var(--progress-gradient); }
 .pw-report { background: var(--accent); opacity: .75; }
 .pw-unexplained { background: var(--mute2); opacity: .45; }
 .pw-legend { display: flex; flex-wrap: wrap; gap: 3px 8px; font-size: 9.5px; color: var(--mute2); line-height: 1.35; }

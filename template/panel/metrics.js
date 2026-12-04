@@ -32,14 +32,18 @@
     return 'Resets in ' + minutesLabel((resetMs - now) / 60000) + ' · ' + when;
   }
 
+  function progressColor(pct) {
+    var p = Math.max(0, Math.min(100, num(pct)));
+    return 'hsl(' + (120 - p * 1.2).toFixed(1) + ', 55%, 46%)';
+  }
+
   function usageColor(pct) {
-    return pct >= 90 ? 'var(--danger)' : pct >= 70 ? 'var(--warn)' : 'var(--accent)';
+    return progressColor(pct);
   }
 
   // Trend chart color coding: low usage green, middle yellow, high red.
   function trendColor(pct) {
-    const v = Math.max(0, Math.min(100, pct));
-    return v >= 80 ? 'var(--danger)' : v >= 50 ? 'var(--warn)' : 'var(--led-on)';
+    return progressColor(pct);
   }
 
   function scope(label, tag) {
@@ -113,9 +117,9 @@
     // The solid line is colored by height, not by time: a vertical gradient in chart units, so
     // the stretch under 50% is green, 50-80% yellow and 80% and above red, wherever it sits.
     var grad = '<defs><linearGradient id="spark-g-' + key + '" gradientUnits="userSpaceOnUse" x1="0" y1="' + y(0) + '" x2="0" y2="' + y(100) + '">' +
-      '<stop offset="0" stop-color="var(--led-on)"/><stop offset=".45" stop-color="var(--led-on)"/>' +
-      '<stop offset=".55" stop-color="var(--warn)"/><stop offset=".75" stop-color="var(--warn)"/>' +
-      '<stop offset=".85" stop-color="var(--danger)"/><stop offset="1" stop-color="var(--danger)"/></linearGradient></defs>';
+      '<stop offset="0" stop-color="var(--progress-green)"/><stop offset=".45" stop-color="var(--progress-green)"/>' +
+      '<stop offset=".55" stop-color="var(--progress-yellow)"/><stop offset=".75" stop-color="var(--progress-yellow)"/>' +
+      '<stop offset=".85" stop-color="var(--progress-red)"/><stop offset="1" stop-color="var(--progress-red)"/></linearGradient></defs>';
     var end = latest ? '<circle cx="' + x(latest.t) + '" cy="' + y(latest[key]) + '" r="2.3" fill="' + trendColor(latest[key]) + '"/>' : '';
     return '<svg class="spark" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" aria-hidden="true">' +
       '<path class="spark-grid" d="M4 21H248M4 38H248"/>' + grad + areas + markers +
@@ -274,6 +278,11 @@
     return '';
   }
 
+  function renderSessionProgress(w) {
+    var pct = Math.max(0, Math.min(100, num(w && w.endPct)));
+    return '<div class="pw-session" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '" aria-label="Current session usage ' + Math.round(pct) + '%"><span style="width:' + pct + '%"></span></div>';
+  }
+
   function renderWindow(w) {
     var titleText = arguments[1];
     var projects = Array.isArray(w && w.projects) ? w.projects : [];
@@ -282,6 +291,7 @@
     var projSum = projects.reduce(function (s, x) { return s + (x && x.attributed > 0 ? num(x.attributed) : 0); }, 0);
     var denom = Math.max(num(w && w.deltaPct) || 0, projSum + rep + unexp, 1);
     var move = Math.round(num(w && w.startPct)) + '% → ' + Math.round(num(w && w.endPct)) + '%';
+    var sessionColor = progressColor(w && w.endPct);
     var segs = '';
     var legend = [];
 
@@ -293,7 +303,7 @@
       var attr = proj.attributed != null ? num(proj.attributed) : 0;
       if (attr > 0) {
         var width = Math.max(0, Math.min(100, attr / denom * 100)).toFixed(1);
-        segs += '<span class="pw-seg" style="width:' + width + '%;background:' + color + '" title="' + esc(projName + ': ' + attr + '%') + '"></span>';
+        segs += '<span class="pw-seg" style="width:' + width + '%;background:' + sessionColor + '" title="' + esc(projName + ': ' + attr + '%') + '"></span>';
       }
       var pctLabel = proj.attributed != null && proj.attributed !== 0
         ? num(proj.attributed) + '%'
@@ -317,7 +327,8 @@
 
     return '<div class="pw-row">' +
       '<div class="plan-head"><span>' + esc(titleText) + '</span><strong>' + esc(move) + '</strong></div>' +
-      '<div class="pw-bar" aria-hidden="true">' + segs + '</div>' +
+      renderSessionProgress(w) +
+      '<div class="pw-bar' + (segs ? '' : ' pw-empty') + '" aria-hidden="true">' + segs + (segs ? '' : '<span class="pw-empty-label">No measured change</span>') + '</div>' +
       (legend.length ? '<div class="pw-legend">' + legend.join('') + '</div>' : '') +
       '</div>';
   }
@@ -431,7 +442,7 @@
     var chr = denom ? Math.round(cRead / denom * 100) : 0;
     if (!turnsOnly) h += '<div class="cachebox">' + donut(chr, 'cache', chr >= 80 ? 'var(--led-on)' : chr >= 50 ? 'var(--warn)' : 'var(--danger)') +
       '<div class="cache-t"><div class="cache-h">Cache efficiency</div>' +
-      '<div class="cache-d">Share of the prompt replayed from cache instead of re-sent. Higher means longer sessions cost far less.</div>' +
+      '<div class="cache-d">Cache share replayed instead of re-sent. Higher means cheaper sessions.</div>' +
       '<div class="cache-n">' + esc(kfmt(cRead)) + ' read · ' + esc(kfmt(cWrite)) + ' written</div></div></div>' +
       (cold > 0 ? '<div class="usenote">' + esc(kfmt(cold) + (cold === 1 ? ' cache reset' : ' cache resets') + (idle > 0 ? ', ' + kfmt(idle) + ' after idle pauses.' : '.')) + '</div>' : '');
 
@@ -488,7 +499,7 @@
     }).sort(function (a, b) { return b.value - a.value; });
     if (pl.length) h += scope('By project') + rows(pl, 5, 'm-projects', state.more);
 
-    h += '<div class="usenote">Counted locally; Antigravity and recent Cursor logs do not record tokens.</div>';
+    h += '<div class="usenote">Counted locally; Antigravity/Cursor may not report tokens.</div>';
     return h;
   }
 

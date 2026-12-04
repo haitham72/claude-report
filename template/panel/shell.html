@@ -743,7 +743,7 @@ html, body { margin: 0; padding: 0; font-family: var(--vscode-font-family); font
           '</div></div>';
       }));
     }
-    h += '<div class="cp-note">Report sources can include Claude Code, Codex, Antigravity and Cursor. Local runs on this computer. Cloud sends redacted prompts through your chosen connected subscription.</div>';
+    h += '<div class="cp-note">Sources: Claude Code, Codex, Antigravity, Cursor. Local on-device; cloud sends redacted prompts.</div>';
     return h;
   }
 
@@ -844,7 +844,7 @@ html, body { margin: 0; padding: 0; font-family: var(--vscode-font-family); font
     if (!shut('c-bar')) h += kv('5h and 7d usage', 'status line hook', '<span class="val">' + (live && live.fiveHour ? Math.round(live.fiveHour.pct) + '% · ' + (live.sevenDay ? Math.round(live.sevenDay.pct) + '%' : '—') : '<span class="dim">' + (d.connected ? 'waiting' : 'needs Connect') + '</span>') + '</span>');
     if (!shut('c-bar')) h += kv('Last reading', live ? (live.source === 'hook' ? 'from the hook' : 'from transcripts') : 'none yet', '<span class="val">' + (live && live.updatedAt ? ago(live.updatedAt) : '—') + '</span>');
     h += localBlock();
-    h += '<div class="cp-note">Plan usage appears after your first Claude Code response; run Test if it stays blank.</div>';
+    h += '<div class="cp-note">Connect status line or run Test.</div>';
     return h;
   }
 
