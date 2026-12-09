@@ -192,7 +192,7 @@ test('findServer skips same-named servers without the marker', async () => {
     '15463 1 /x/language_server_macos_arm --extension_server_port 52841 --codeium_dir .codeium/windsurf',
     '18561 1 /x/language_server --app_data_dir antigravity'
   ].join('\n');
-  const s = await findServer({ exec: () => ps });
+  const s = await findServer({ exec: () => ps, platform: 'darwin' });
   assert.strictEqual(s && s.pid, 18561);
   assert.strictEqual(s && s.appDataDir, 'antigravity');
 });
@@ -201,7 +201,7 @@ test('discovery tolerates exec results shaped as { stdout }', async () => {
   const ps = '18561 1 /x/language_server --app_data_dir antigravity --csrf_token t';
   const lsof = 'x 18561 u IPv4 x 0t0 TCP 127.0.0.1:60000 (LISTEN)';
   const exec = (cmd) => Promise.resolve({ stdout: cmd === 'lsof' ? lsof : ps, stderr: '' });
-  const s = await findServer({ exec });
+  const s = await findServer({ exec, platform: 'darwin' });
   assert.strictEqual(s && s.pid, 18561);
   assert.deepStrictEqual(s && s.ports, [60000]);
 });

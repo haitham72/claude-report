@@ -14,6 +14,20 @@ const viewPanels = (panels) => panels.filter((p) => /id="cr-edit"/.test(p.webvie
 const { readProjectProfiles } = require('../src/project-profiles');
 
 function loadHost(vscode, home, runModel, workerResult = () => ({ projects: [] }), overrides = {}) {
+  // The Antigravity quota poll scans processes and posts on its own schedule; tests that count
+  // sidebar posts must not race it, so it is off here unless a test sets the key itself.
+  const workspace = vscode && vscode.workspace;
+  if (workspace && typeof workspace.getConfiguration === 'function') {
+    const getConfiguration = workspace.getConfiguration;
+    workspace.getConfiguration = (...args) => {
+      const cfg = getConfiguration(...args) || {};
+      const get = typeof cfg.get === 'function' ? cfg.get.bind(cfg) : () => undefined;
+      return { ...cfg, get: (key, ...rest) => {
+        const value = get(key, ...rest);
+        return key === 'antigravityQuota.enabled' && value === undefined ? false : value;
+      } };
+    };
+  }
   const file = require.resolve('../extension');
   delete require.cache[file];
   const load = Module._load;

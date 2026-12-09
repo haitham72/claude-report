@@ -341,9 +341,9 @@ function cacheSizes(home = GEMINI_HOME(), now = Date.now()) {
 
 // --- I/O layer (thin; injected for tests where it matters) ---
 
-async function psOutput(exec = execFileAsync) {
+async function psOutput(exec = execFileAsync, platform = process.platform) {
   try {
-    return await runOut(exec, process.platform === 'win32' ? 'powershell' : 'ps', process.platform === 'win32'
+    return await runOut(exec, platform === 'win32' ? 'powershell' : 'ps', platform === 'win32'
       ? ['-NoProfile', '-Command', 'Get-CimInstance Win32_Process | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress']
       : ['-A', '-ww', '-o', 'pid,ppid,args']);
   } catch {
@@ -351,8 +351,8 @@ async function psOutput(exec = execFileAsync) {
   }
 }
 
-function psRows(out) {
-  if (process.platform === 'win32') {
+function psRows(out, platform = process.platform) {
+  if (platform === 'win32') {
     let arr = [];
     try {
       const j = JSON.parse(out || 'null');
@@ -377,9 +377,9 @@ function parseNetstat(pid, out) {
   return [...new Set(rows)];
 }
 
-async function listenOutput(pid, exec = execFileAsync) {
+async function listenOutput(pid, exec = execFileAsync, platform = process.platform) {
   try {
-    if (process.platform === 'win32') {
+    if (platform === 'win32') {
       return await runOut(exec, 'netstat', ['-ano', '-p', 'TCP']);
     }
     return await runOut(exec, 'lsof', ['-nP', '-iTCP', '-sTCP:LISTEN', '-a', '-p', String(pid)]);
@@ -433,9 +433,9 @@ function requestJson({ host, port, path: apiPath, token, body, httpsFirst = true
 // carry an --app_data_dir marker naming antigravity (other vendors ship a
 // binary with the same name and must never match). Hub discovery files also
 // name the hub's HTTPS and HTTP ports, which lead the probe order.
-async function findServers({ exec = execFileAsync, readHub = null } = {}) {
+async function findServers({ exec = execFileAsync, readHub = null, platform = process.platform } = {}) {
   const found = [];
-  const rows = psRows(await psOutput(exec));
+  const rows = psRows(await psOutput(exec, platform), platform);
   for (const { pid, cmdline } of rows) {
     if (!isServerLine(cmdline)) continue;
     const marker = appDirOf(cmdline);
@@ -454,7 +454,7 @@ async function findServers({ exec = execFileAsync, readHub = null } = {}) {
     const ports = [];
     for (const p of hubPorts(hubText)) if (!ports.includes(p)) ports.push(p);
     if (portArg) ports.push(portArg);
-    const listen = process.platform === 'win32' ? parseNetstat(pid, await listenOutput(pid, exec)) : listenPorts(pid, await listenOutput(pid, exec));
+    const listen = platform === 'win32' ? parseNetstat(pid, await listenOutput(pid, exec, platform)) : listenPorts(pid, await listenOutput(pid, exec, platform));
     for (const p of listen) if (!ports.includes(p)) ports.push(p);
     if (!token || !ports.length) continue;
     found.push({ pid, appDataDir, token, ports });
