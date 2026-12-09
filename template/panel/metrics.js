@@ -211,8 +211,14 @@
       var pct = Math.max(0, Math.min(100, reading.pct));
       var reset = resetMs ? '<div class="plan-sub" title="' + esc('Resets ' + new Date(resetMs).toLocaleString()) + '">' + esc(resetText(resetMs, now)) + '</div>' : '';
       var time = Number.isFinite(reading.seenAt) ? ' title="' + esc('Measured ' + new Date(reading.seenAt).toLocaleString()) + '"' : '';
+      // Even-pace tick: where usage would be if spread evenly across the window.
+      var pace = '';
+      if (resetMs && resetMs > now) {
+        var expected = Math.max(0, Math.min(100, (now - (resetMs - spec.rotation * HOUR)) / (spec.rotation * HOUR) * 100));
+        pace = '<i class="pace" style="left:' + expected.toFixed(1) + '%" title="Even pace: ' + Math.round(expected) + '%"></i>';
+      }
       gauges += '<div class="plan-window"' + time + '><div class="plan-head"><span>' + spec.label + '</span><strong style="color:' + usageColor(pct) + '">' + Math.round(pct) + '%</strong></div>' +
-        '<span class="plan-track" aria-hidden="true"><span style="width:' + pct + '%;background:' + usageColor(pct) + '"></span></span>' + reset + '</div>';
+        '<span class="plan-track" aria-hidden="true"><span style="width:' + pct + '%;background:' + usageColor(pct) + '"></span>' + pace + '</span>' + reset + '</div>';
       forecast += burnLine(spec.label, burn(history, spec, reading, now));
     });
     return scope('Plan usage', 'Claude plan') + '<div class="plan-panel">' + gauges + '</div>' + scope('Burn rate', 'Estimate') +
@@ -333,7 +339,26 @@
       '</div>';
   }
 
-  function planUsageCard(planUsage, now) {
+  // Top sessions of one provider's current window, ranked by 5-hour share.
+  function topSessions(provider, extra) {
+    var list = Array.isArray(extra && extra.sessions) ? extra.sessions : [];
+    var usage = (extra && extra.sessionUsage) || {};
+    var ranked = list.map(function (s) {
+      var su = usage[s.id];
+      if (!su || su.provider !== provider) return null;
+      var share = su.fiveHour && su.fiveHour.attributed != null ? num(su.fiveHour.attributed)
+        : su.fiveHour && Array.isArray(su.fiveHour.estimated) ? (num(su.fiveHour.estimated[0]) + num(su.fiveHour.estimated[1])) / 2 : null;
+      if (share == null) return null;
+      return { title: s.title || s.id, share: share, tokens: su.tokens, usd: su.usd,
+        label: su.fiveHour.attributed != null ? share + '%' : fmtEstimated(su.fiveHour.estimated) };
+    }).filter(Boolean).sort(function (a, b) { return b.share - a.share; }).slice(0, 5);
+    if (!ranked.length) return '';
+    return '<div class="pw-top">Top sessions</div>' + rows(ranked.map(function (r) {
+      return { name: r.title, value: r.share, display: r.label + ' · ' + kfmt(r.tokens) + (r.usd ? ' · $' + r.usd : '') };
+    }), 5, null, null);
+  }
+
+  function planUsageCard(planUsage, now, extra) {
     if (!planUsage || !Array.isArray(planUsage.providers) || !planUsage.providers.length) return '';
     var providers = planUsage.providers.filter(function (p) {
       return p && (p.current || (Array.isArray(p.earlier) && p.earlier.length) || p.week);
@@ -347,7 +372,7 @@
       if (p.current) {
         var curResetMs = toMs(p.current.resetsAt);
         var curTitle = curResetMs ? 'Current session · resets ' + fmtTime(curResetMs) : 'Current session';
-        out += renderWindow(p.current, curTitle, now);
+        out += renderWindow(p.current, curTitle, now) + topSessions(p.provider, extra);
       }
       if (Array.isArray(p.earlier) && p.earlier.length) {
         out += '<details class="pw-earlier"><summary>Earlier (' + p.earlier.length + ')</summary>' +
@@ -364,6 +389,157 @@
 
     return '<div class="scope" title="Claude and Codex limit usage in 5-hour windows (claude.ai calls this your current session). Chats are listed in the Sessions tab."><span class="dot"></span>5-hour limit · what used it</div>' +
       '<div class="plan-panel plan-usage">' + body + '<div class="usenote">' + esc(USAGE_CAVEAT) + '</div></div>';
+  }
+
+  function dayLabel(day) {
+    var d = new Date(String(day) + 'T00:00:00');
+    if (!isFinite(d.getTime())) return String(day);
+    return d.toLocaleDateString([], { weekday: 'short' }) + ' ' + d.getDate() + ' ' + d.toLocaleDateString([], { month: 'short' });
+  }
+
+  var DRANGES = [['today', 'Today'], ['week', '7 days'], ['month', '30 days'], ['project', 'Project']];
+  var DSOURCE_COLORS = { claude: 'var(--c0)', codex: 'var(--c1)', antigravity: 'var(--c4)', cursor: 'var(--c2)' };
+
+  function money(v) {
+    v = num(v);
+    if (!(v > 0)) return '';
+    return v >= 100 ? '$' + Math.round(v) : '$' + v.toFixed(2);
+  }
+  function weekdayOf(day) {
+    var d = new Date(String(day) + 'T00:00:00');
+    return isFinite(d.getTime()) ? d.toLocaleDateString([], { weekday: 'short' }) : '';
+  }
+  function rangeText(days) {
+    if (!days.length) return '';
+    var a = new Date(String(days[0]) + 'T00:00:00'), b = new Date(String(days[days.length - 1]) + 'T00:00:00');
+    if (!isFinite(a.getTime()) || !isFinite(b.getTime())) return '';
+    var opts = { month: 'short', day: 'numeric' };
+    return a.toLocaleDateString([], opts) + ' – ' + b.toLocaleDateString([], opts) + ', ' + b.getFullYear();
+  }
+  // Local day keys (YYYY-M-D) carrying a weekly plan reset, from history readings.
+  function resetDaySet(history) {
+    var out = {};
+    (Array.isArray(history) ? history : []).forEach(function (p) {
+      var ms = num(p.wr) * 1000;
+      if (ms > 0) {
+        var d = new Date(ms);
+        out[d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate()] = 1;
+      }
+    });
+    return out;
+  }
+  function dayParts(day) {
+    var m = String(day).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    return m ? m[1] + '-' + (+m[2]) + '-' + (+m[3]) : '';
+  }
+
+  // The digest share card: one dataset per range tab, hero tokens, a day (or
+  // hour) chart, stat tiles, model chips and a source share bar. Messages are
+  // prompts plus replies; edits are Claude file writes; time is Claude session
+  // spans; dollars are a rough API list-price value, shown only when at least
+  // half the tokens map to known models.
+  function renderDigest(digests, state) {
+    digests = digests || {};
+    var tabs = DRANGES.filter(function (r) { return digests[r[0]] && Array.isArray(digests[r[0]].daily); });
+    if (!tabs.length) return '';
+    var range = state && state.range;
+    if (!digests[range]) range = digests.week ? 'week' : tabs[0][0];
+    var g = digests[range];
+    var t = g.tokens || {};
+    var h = '<div class="dcard"><div class="dtabs" role="tablist" aria-label="Digest range">' + tabs.map(function (r) {
+      return '<button type="button" role="tab" data-drange="' + r[0] + '" aria-selected="' + (r[0] === range) + '">' + r[1] + '</button>';
+    }).join('') + '</div>';
+    var kicker = range === 'today' ? 'My day of AI coding' : range === 'month' ? 'My last 30 days of AI coding'
+      : range === 'project' ? esc(g.project || 'Project') + ' · last 7 days' : 'My last 7 days of AI coding';
+    var price = g.apiValue && g.apiValue.coverage >= 0.5 ? money(g.apiValue.value) : '';
+    // Sources without token counts (Antigravity, recent Cursor) lead with turns instead of a zero.
+    var tokenless = num(t.total) === 0 && num(g.turns) > 0;
+    h += '<div class="dtop"><div class="dhero"><div class="dkicker">' + kicker + '</div>' +
+      '<div class="dbig">' + esc(tokenless ? kfmt(g.turns) : kfmt(t.total)) + ' <span>' + (tokenless ? 'turns' : 'tokens') + '</span></div>' +
+      (price ? '<div class="dprice" title="Rough value at public API list prices">' + esc(price) + ' <span>at API prices</span></div>' : '') +
+      '<div class="dprojs">Projects worked on <b>' + (g.projects || []).length + '</b></div></div>';
+    // Chart: hours for today, days otherwise. The peak bar is solid, the rest dimmed.
+    // Day charts carry a dashed line on each weekly plan reset.
+    var hourly = range === 'today';
+    var vals = hourly ? (g.hours || []) : g.daily.map(function (d) { return tokenless ? num(d.turns) : num(d.tokens); });
+    var peak = Math.max.apply(null, vals.concat([0]));
+    var peakLabel = hourly ? (peak ? 'peak ' + peak + ' prompts' : '') : (peak ? 'peak ' + kfmt(peak) + (tokenless ? ' turns' : '') : '');
+    var resets = hourly ? {} : resetDaySet(state && state.history);
+    var resetCount = 0;
+    h += '<div class="dchart"><div class="dchart-head"><span>' + (hourly ? 'Hour by hour · prompts' : tokenless ? 'Day by day · turns' : 'Day by day · tokens') + '</span><span>' +
+      esc(hourly ? dayLabel(g.days[0] || '') : rangeText(g.days || [])) + '</span></div>' +
+      (peakLabel ? '<div class="dchart-peak">' + esc(peakLabel) + '</div>' : '') + '<div class="dbars' + (vals.length > 10 ? ' thin' : '') + '">';
+    h += vals.map(function (v, i) {
+      var pct = peak ? Math.max(3, Math.round(v / peak * 100)) : 0;
+      var tip = hourly ? ('0' + i).slice(-2) + ':00 · ' + v + ' prompts' : g.daily[i].day + ' · ' + kfmt(v) + (tokenless ? ' turns' : '');
+      var lbl = hourly ? '' : '<span>' + esc(weekdayOf(g.daily[i].day)) + '</span>';
+      var reset = !hourly && resets[dayParts(g.daily[i].day)];
+      if (reset) { resetCount++; tip += ' · weekly reset'; }
+      return '<div class="dbar' + (v === peak && peak ? ' peak' : '') + (reset ? ' reset' : '') + '" title="' + esc(tip) + '"><i style="height:' + pct + '%"></i>' + lbl + '</div>';
+    }).join('') + '</div>' + (resetCount ? '<div class="dchart-note">Dashed marks the weekly reset.</div>' : '') + '</div></div>';
+    var tiles = [
+      [kfmt(g.sessions), 'Sessions'], [kfmt(g.messages), 'Messages sent'], [kfmt(g.edits), 'File edits'],
+      [g.activeDays + '/' + (g.days || []).length, 'Active days'],
+      [Math.round(num(g.spanHours)) + 'h', 'Time spent']
+    ];
+    h += '<div class="dtiles">' + tiles.map(function (x, i) {
+      var tip = i === 2 ? ' title="Claude file writes; other sources do not record tool calls"' : i === 4 ? ' title="Claude session spans, first to last activity"' : '';
+      return '<div class="dtile"' + tip + '><b>' + esc(x[0]) + '</b><span>' + x[1] + '</span></div>';
+    }).join('') + '</div>';
+    var models = Array.isArray(g.models) ? g.models : [];
+    var modelTotal = models.reduce(function (n, m) { return n + num(m.tokens); }, 0);
+    if (models.length && modelTotal > 0) {
+      h += '<div class="dmodels"><span class="dk">Models</span>' + models.map(function (m) {
+        return '<span class="dchip" title="' + esc(kfmt(m.tokens) + ' tokens') + '">' + esc(m.model) + '</span>';
+      }).join('') + '</div>';
+    }
+    var sources = (Array.isArray(g.bySource) ? g.bySource : []).filter(function (s) { return num(s.tokens) > 0; });
+    var stotal = sources.reduce(function (n, s) { return n + num(s.tokens); }, 0);
+    if (sources.length && stotal) {
+      h += '<div class="dshare"><div class="dshare-bar">' + sources.map(function (s) {
+        return '<span style="width:' + Math.max(2, num(s.tokens) / stotal * 100) + '%;background:' + (DSOURCE_COLORS[s.id] || 'var(--mute2)') + '"></span>';
+      }).join('') + '</div><div class="dshare-labels">' + sources.map(function (s) {
+        return '<span>' + esc(s.label || s.id) + ' ' + Math.round(num(s.tokens) / stotal * 100) + '%</span>';
+      }).join('') + '</div></div>';
+    }
+    h += '<div class="dfoot"><span>Claude Report</span><span>Tracked locally in VS Code</span></div></div>';
+    return h;
+  }
+
+  // History stats over the retained readings: 5-hour caps hit, median time to
+  // cap inside a window, and average weekly peak. Retention is 8 days.
+  function historyStats(hist) {
+    var groups = {}, wgroups = {};
+    hist.forEach(function (p) {
+      if (Number.isFinite(p.s)) (groups[p.sr || 0] = groups[p.sr || 0] || []).push(p);
+      if (Number.isFinite(p.w)) (wgroups[p.wr || 0] = wgroups[p.wr || 0] || []).push(p);
+    });
+    var caps = 0, durs = [];
+    Object.keys(groups).forEach(function (k) {
+      var g = groups[k].sort(function (a, b) { return a.t - b.t; });
+      var hit = null;
+      for (var i = 0; i < g.length; i++) {
+        if (g[i].s >= 99.5) { hit = g[i]; break; }
+      }
+      if (hit) { caps++; durs.push(Math.max(0, hit.t - g[0].t)); }
+    });
+    durs.sort(function (a, b) { return a - b; });
+    var wpeaks = Object.keys(wgroups).map(function (k) {
+      return Math.max.apply(null, wgroups[k].map(function (p) { return p.w; }));
+    });
+    return {
+      caps: caps,
+      medianMs: durs.length ? durs[Math.floor(durs.length / 2)] : null,
+      avgPeak: wpeaks.length ? wpeaks.reduce(function (a, b) { return a + b; }, 0) / wpeaks.length : null
+    };
+  }
+
+  function historyBlock(hist) {
+    if (!hist.length) return '';
+    var st = historyStats(hist);
+    return scope('History', 'last 8 days') + '<div class="stats">' + stat(String(st.caps), '5h caps') +
+      stat(st.medianMs == null ? '—' : minutesLabel(st.medianMs / 60000), 'typical time to cap') +
+      stat(st.avgPeak == null ? '—' : Math.round(st.avgPeak) + '%', 'avg weekly peak') + '</div>';
   }
 
   // Plan gauges, burn rate and trend. They need only the live reading and its history, so the sidebar
@@ -386,8 +562,30 @@
         (svg ? svg + '<div class="spark-axis"><span>' + esc(spec.start) + '</span><span>Now</span></div>' : '<div class="spark-empty">No readings in this period</div>') + '</div>';
     };
     var control = hist.some(function (p) { return p.t >= now - 7 * 24 * HOUR && (p.sSource === 'control' || p.wSource === 'control'); });
-    return planUsage(D.live || {}, hist, now) + scope('Trend', control ? 'Includes Claude Control' : 'Claude plan') + PLAN.map(block).join('') +
-      refreshNote(hist, now) + planUsageCard(D.planUsage, now);
+    return planUsage(D.live || {}, hist, now) + staleNote(D.live, hist, now) + scope('Trend', control ? 'Includes Claude Control' : 'Claude plan') + PLAN.map(block).join('') +
+      historyBlock(hist) + refreshNote(hist, now) + planUsageCard(D.planUsage, now, { sessions: D.sessions, sessionUsage: D.sessionUsage });
+  }
+
+  // Codex gauges from session-log readings: current share and reset plus the
+  // Codex windows card. No trend: readings come from session logs, not a poll.
+  function renderCodexGauges(D) {
+    D = D || {};
+    var now = Number.isFinite(D.now) ? D.now : Date.now();
+    var providers = D.planUsage && Array.isArray(D.planUsage.providers)
+      ? D.planUsage.providers.filter(function (p) { return p && p.provider === 'codex'; }) : [];
+    return planUsage(D.live || {}, [], now) + '<div class="usenote">From Codex session logs.</div>' +
+      planUsageCard({ providers: providers }, now, { sessions: D.sessions, sessionUsage: D.sessionUsage });
+  }
+
+  // The newest plan reading is older than half an hour: say so plainly.
+  function staleNote(live, hist, now) {
+    var newest = 0;
+    ['fiveHour', 'sevenDay'].forEach(function (k) {
+      if (live && live[k] && Number.isFinite(live[k].seenAt)) newest = Math.max(newest, live[k].seenAt);
+    });
+    hist.forEach(function (p) { if (Number.isFinite(p.t)) newest = Math.max(newest, p.t); });
+    if (!newest || now - newest <= 30 * 60000) return '';
+    return '<div class="usenote">Plan numbers may be stale · last reading ' + esc(minutesLabel((now - newest) / 60000)) + ' ago.</div>';
   }
 
   // Both windows refilled early within the last day: the weekly was most likely refreshed.
@@ -532,5 +730,74 @@
     });
   }
 
-  window.ClaudeReportMetrics = { render: render, renderPlan: renderPlan, bind: bind, foldList: foldList };
+  function fmtMB(n) {
+    n = num(n);
+    return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(0, Math.round(n / 1024)) + ' KB';
+  }
+
+  // Live Antigravity quota from the IDE's own language server. Only live
+  // numbers are shown: an error state replaces the gauges, never stale ones.
+  function renderAntigravityGauges(live, now) {
+    now = Number.isFinite(now) ? now : Date.now();
+    if (!live) return '';
+    if (live.state === 'not-found') return '<div class="usenote">Antigravity language server not found · start Antigravity to see live quota.</div>';
+    if (live.state === 'auth') return '<div class="usenote">Antigravity refused the quota request (sign-in changed) · restart the IDE.</div>';
+    if (live.state !== 'ok' || !Array.isArray(live.pools) || !live.pools.length) {
+      return '<div class="usenote">Antigravity quota unavailable right now.</div>';
+    }
+    var h = scope('Live quota', (live.planTier ? live.planTier + ' · ' : '') + 'Antigravity server');
+    h += live.pools.map(function (p) {
+      var pct = Math.max(0, Math.min(100, num(p.usedPct)));
+      var resetMs = toMs(p.resetsAtMs);
+      var reset = resetMs && resetMs > 0 ? '<div class="plan-sub" title="' + esc('Resets ' + new Date(resetMs).toLocaleString()) + '">' + esc(resetText(resetMs, now)) + '</div>'
+        : '<div class="plan-sub">Reset time not reported</div>';
+      var pace = '';
+      if (!p.fromWeekly && resetMs && resetMs > now) {
+        var expected = Math.max(0, Math.min(100, (now - (resetMs - 5 * HOUR)) / (5 * HOUR) * 100));
+        pace = '<i class="pace" style="left:' + expected.toFixed(1) + '%" title="Even pace: ' + Math.round(expected) + '%"></i>';
+      }
+      var out = '<div class="plan-window"><div class="plan-head"><span>' + esc(p.label || p.id) + (p.fromWeekly ? ' · weekly' : '') + '</span><strong style="color:' + usageColor(pct) + '">' + Math.round(pct) + '%</strong></div>' +
+        '<span class="plan-track" aria-hidden="true"><span style="width:' + pct + '%;background:' + usageColor(pct) + '"></span>' + pace + '</span>' + reset + '</div>';
+      // A pool already showing the weekly reading needs no second weekly bar;
+      // resets everywhere on this card use the same relative countdown format.
+      if (!p.fromWeekly && p.weekly && Number.isFinite(num(p.weekly.usedPct))) {
+        var w = Math.max(0, Math.min(100, num(p.weekly.usedPct)));
+        var wReset = toMs(p.weekly.resetsAtMs);
+        out += '<div class="plan-sub">Weekly ' + Math.round(w) + '%' + (wReset && wReset > now ? ' · ' + esc(resetText(wReset, now)) : '') + '</div>' +
+          '<span class="plan-track" style="height:4px" aria-hidden="true"><span style="width:' + w + '%;background:' + usageColor(w) + '"></span></span>';
+      }
+      var hist = live.history && live.history[p.id];
+      if (Array.isArray(hist) && hist.length > 1) {
+        // Only the points that match the gauge's current window: a pool that
+        // toggles between 5h and weekly readings would otherwise jump.
+        // Untagged points predate window tagging and are dropped.
+        var want = p.fromWeekly ? 'weekly' : '5h';
+        var pts = hist.filter(function (x) {
+          return x && Number.isFinite(x.t) && Number.isFinite(num(x.used)) && x.w === want;
+        });
+        if (pts.length > 1) {
+          var swing = Math.max.apply(null, pts.map(function (x) { return num(x.used); })) - Math.min.apply(null, pts.map(function (x) { return num(x.used); }));
+          out += swing < 0.5 ? '<div class="spark-empty">Stable</div>'
+            : sparkline(pts, 'used', now - 24 * HOUR, now, 30 * 60000);
+        }
+      }
+      return out;
+    }).join('');
+    var credits = [];
+    if (live.credits) {
+      if (live.credits.promptAvailable != null && live.credits.promptMonthly != null) {
+        credits.push({ name: 'Prompt credits', value: live.credits.promptAvailable, display: kfmt(live.credits.promptAvailable) + ' of ' + kfmt(live.credits.promptMonthly) });
+      }
+      if (live.credits.flow != null) credits.push({ name: 'Flow credits', value: live.credits.flow, display: kfmt(live.credits.flow) });
+      if (live.credits.subscription != null) credits.push({ name: 'Subscription', value: live.credits.subscription, display: kfmt(live.credits.subscription) });
+    }
+    if (credits.length) h += rows(credits, 5, null, null);
+    if (live.caches && (num(live.caches.brain) > 0 || num(live.caches.conversations) > 0)) {
+      h += '<div class="usenote">Cache: Brain ' + esc(fmtMB(live.caches.brain)) + ' · Conversations ' + esc(fmtMB(live.caches.conversations)) + '</div>';
+    }
+    h += '<div class="usenote">Unofficial: read from Antigravity\u2019s local language server.</div>';
+    return h;
+  }
+
+  window.ClaudeReportMetrics = { render: render, renderPlan: renderPlan, renderDigest: renderDigest, renderCodexGauges: renderCodexGauges, renderAntigravityGauges: renderAntigravityGauges, bind: bind, foldList: foldList };
 })(window);

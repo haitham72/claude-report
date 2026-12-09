@@ -8,6 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const { scanDays, dayList } = require('../src/scan');
 const { buildPanelHtml, buildMetricsData } = require('../src/panel');
+const { buildDigest } = require('../src/digest');
 const { version } = require('../package.json');
 const { listSessions, ageLabel, groupOf } = require('../src/sessions');
 
@@ -46,8 +47,49 @@ const state = {
   openProject: projects[0] && projects[0].name,
   reportProjects: projects.filter((p) => p.promptCount > 0).map((p) => ({ name: p.name, prompts: p.promptCount, tokens: p.totalTokens, eligible: p.promptCount >= 1 })),
   live,
-  metrics: buildMetricsData({ projects, days, live, history: DEMO ? require('./demo-data').planHistory(t) : history, openProject: projects[0] && projects[0].name })
+  metrics: buildMetricsData({ projects, days, live, history: DEMO ? require('./demo-data').planHistory(t) : history, openProject: projects[0] && projects[0].name }),
+  digests: { all: { week: buildDigest({ projects, sources: { claude: projects } }, { days: days.slice(-7), labels: { claude: 'Claude' } }) } },
+  ...(DEMO ? demoExtras() : {})
 };
+
+// Invented plan windows, session usage and Codex gauges so the new Metrics
+// sections render in the browser preview. DEMO mode only.
+function demoExtras() {
+  const sec = (h) => Math.floor((t + h * 3600000) / 1000);
+  const ids = demoData.sessions.map((s) => s.id);
+  const planUsage = {
+    providers: [
+      {
+        provider: 'claude', label: 'Claude',
+        current: { startPct: 12, endPct: 47, deltaPct: 35, resetsAt: sec(3), projects: [{ name: 'web-storefront', attributed: 20, chats: 4 }, { name: 'payments-api', attributed: 10, chats: 2 }], reportRuns: 0, notSeen: 5 },
+        earlier: [], week: { startPct: 20, endPct: 35, resetsAt: sec(72) }
+      },
+      {
+        provider: 'codex', label: 'Codex',
+        current: { startPct: 0, endPct: 60, deltaPct: 60, resetsAt: sec(2), projects: [{ name: 'mobile-app', attributed: 60, chats: 3 }], reportRuns: 0, notSeen: 0 },
+        earlier: [], week: null
+      }
+    ]
+  };
+  const sessionUsage = {};
+  [[0, 'claude', 6, 1.2], [1, 'claude', 4, 0.4], [4, 'codex', 30, 2.1]].forEach(([i, provider, share, usd]) => {
+    sessionUsage[ids[i]] = { provider, tokens: 1200000, usd, fiveHour: { attributed: share, estimated: null }, sevenDay: { attributed: null, estimated: null }, models: [] };
+  });
+  const series = (base) => Array.from({ length: 17 }, (_, i) => ({ t: t - (16 - i) * 5400000, used: Math.max(2, Math.round(base + Math.sin(i / 2.4) * 6 + i * 0.7)), w: '5h' }));
+  return {
+    planUsage, sessionUsage, codexLive: { fiveHour: { pct: 60, resetsAt: sec(2) }, sevenDay: null },
+    antigravityLive: {
+      state: 'ok', planTier: 'Google AI Pro',
+      pools: [
+        { id: 'gemini', label: 'Gemini', usedPct: 18, resetsAtMs: t + 4 * 3600000, weekly: { usedPct: 32, resetsAtMs: t + 100 * 3600000 }, fromWeekly: false },
+        { id: '3p', label: 'Claude & GPT', usedPct: 55, resetsAtMs: t + 3 * 3600000, weekly: { usedPct: 60, resetsAtMs: t + 90 * 3600000 }, fromWeekly: false }
+      ],
+      history: { gemini: series(12), '3p': series(40) },
+      credits: { promptAvailable: 250, promptMonthly: 1000, subscription: 75, flow: null },
+      caches: { app: 'antigravity', brain: 4500000, conversations: 74200000 }
+    }
+  };
+}
 const runNames = projects.filter((p) => p.promptCount >= 1).slice(0, 6).map((p) => p.name);
 const skipped = projects.filter((p) => p.promptCount < 1).slice(0, 2).map((p) => p.name);
 

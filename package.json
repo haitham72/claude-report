@@ -2,7 +2,7 @@
   "name": "claude-report",
   "displayName": "Claude Report",
   "description": "Claude Code, Codex, Antigravity and Cursor activity in your editor: live Claude plan gauges, a Metrics view per agent, and monthly AI achievement reports per project. Reads local transcripts, no telemetry.",
-  "version": "0.12.10",
+  "version": "0.13.0",
   "publisher": "haitham72",
   "license": "MIT",
   "engines": {
@@ -130,6 +130,11 @@
           "type": "boolean",
           "default": true,
           "description": "Fetch Claude plan usage (5-hour and weekly) with your local Claude Code login, the same numbers as /usage. Off means only the status-line hook and any shared cache already on disk."
+        },
+        "claudeReport.antigravityQuota.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show live Antigravity quota gauges read from the Antigravity language server on this computer. Off means the Antigravity tab shows activity only and no process scan or localhost request runs."
         },
         "claudeReport.export.save": {
           "type": "boolean",

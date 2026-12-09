@@ -28,8 +28,9 @@
 .plan-window .plan-head > span:first-child { font-size: 11px; color: var(--vscode-foreground); }
 .plan-window strong { font-size: 11px; flex: 0 0 auto; }
 .plan-sub { color: var(--mute2); font-size: 9.5px; line-height: 1.35; }
-.plan-track { display: block; height: 6px; overflow: hidden; border-radius: 4px; background: var(--hair); }
+.plan-track { display: block; height: 6px; overflow: hidden; border-radius: 4px; background: var(--hair); position: relative; }
 .plan-track > span { display: block; height: 100%; border-radius: inherit; }
+.plan-track .pace { position: absolute; top: -2px; bottom: -2px; width: 0; border-left: 1px dashed var(--mute); }
 .spark { width: 100%; height: 50px; display: block; }
 .spark-grid { stroke: var(--hair); stroke-width: .7; fill: none; }
 .spark-area { opacity: .16; }
@@ -100,4 +101,50 @@
 .pw-earlier[open] > summary { color: var(--mute); margin-bottom: 2px; }
 .pw-earlier .pw-row { border-top: 1px solid var(--hair-soft); }
 .pw-week { font: 10px var(--mono); color: var(--mute2); padding: 5px 0 2px; border-top: 1px solid var(--hair-soft); }
+.pw-top { font: 9.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--mute2); padding: 6px 14px 0; }
 .plan-usage .usenote { padding: 6px 0 2px; }
+/* Digest share card in Claude Desktop neutrals: warm off-white in light mode, warm charcoal in dark. */
+.dcard { --dbg: #232220; --dfill: #2c2b29; --dfg: #edece6; --dsec: #a8a69e; --dline: #3e3d3a; --daccent: #d97757;
+  margin: 8px 10px 2px; padding: 10px 12px 9px; border-radius: 12px; color: var(--dfg);
+  background-color: var(--dbg);
+  background-image: linear-gradient(color-mix(in srgb, var(--dline) 45%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--dline) 45%, transparent) 1px, transparent 1px);
+  background-size: 28px 28px; border: 1px solid var(--dline); }
+body.vscode-light .dcard, body.vscode-high-contrast-light .dcard {
+  --dbg: #f5f4ef; --dfill: #ffffff; --dfg: #141413; --dsec: #6e6d68; --dline: #e3e0d6; --daccent: #c15f3c; }
+.dtabs { display: flex; gap: 4px; margin-bottom: 8px; }
+.dtabs button { appearance: none; border: 0; background: transparent; color: var(--dsec); font: 600 11.5px var(--vscode-font-family); padding: 4px 10px; border-radius: 7px; cursor: pointer; }
+.dtabs button[aria-selected="true"] { background: var(--dfill); color: var(--dfg); box-shadow: inset 0 0 0 1px var(--dline); }
+.dtop { display: flex; gap: 10px 14px; }
+.dhero { flex: 0 0 auto; min-width: 0; }
+.dkicker { font: 600 9px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--daccent); }
+.dbig { font-size: 34px; font-weight: 700; line-height: 1.05; letter-spacing: -.01em; margin-top: 2px; white-space: nowrap; }
+.dbig span { font-size: 13px; font-weight: 400; color: var(--dsec); }
+.dprice { font: 600 14px var(--mono); color: var(--daccent); margin-top: 2px; }
+.dprice span { font-size: 10px; font-weight: 400; color: var(--dsec); }
+.dprojs { font: 600 9px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--dsec); margin-top: 8px; }
+.dprojs b { color: var(--dfg); }
+.dchart { flex: 1 1 auto; min-width: 0; }
+.dchart-head { display: flex; justify-content: space-between; gap: 8px; font: 600 8.5px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--dsec); }
+.dchart-peak { font: 9px var(--mono); color: var(--dsec); text-align: right; margin: 1px 0 2px; }
+.dbars { display: flex; align-items: flex-end; gap: 3px; height: 64px; border-bottom: 1px solid var(--dline); padding-bottom: 0; }
+.dbars.thin { gap: 1px; }
+.dbar { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; position: relative; }
+.dbar.reset::after { content: ""; position: absolute; left: -3px; top: 0; bottom: 15px; border-left: 1px dashed var(--daccent); }
+.dchart-note { font: 9px var(--mono); color: var(--dsec); margin-top: 3px; }
+.dbar i { display: block; width: 100%; max-width: 26px; border-radius: 3px 3px 0 0; background: var(--daccent); opacity: .45; }
+.dbars.thin .dbar i { max-width: none; border-radius: 1px 1px 0 0; }
+.dbar.peak i { opacity: 1; }
+.dbar span { font: 8px var(--mono); color: var(--dsec); margin-top: 1px; }
+.dtiles { display: flex; gap: 6px; margin-top: 10px; }
+.dtile { flex: 1; min-width: 0; background: var(--dfill); border: 1px solid var(--dline); border-radius: 8px; padding: 6px 4px; text-align: center; }
+.dtile b { display: block; font: 600 13px var(--mono); overflow: hidden; text-overflow: ellipsis; }
+.dtile span { display: block; font: 600 7px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--dsec); margin-top: 2px; }
+.dmodels { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 9px; }
+.dmodels .dk { font: 600 8.5px var(--mono); letter-spacing: .12em; color: var(--dsec); }
+.dchip { font: 10.5px var(--vscode-font-family); border: 1px solid var(--dline); border-radius: 20px; padding: 1px 9px; white-space: nowrap; }
+.dshare { margin-top: 9px; }
+.dshare-bar { display: flex; height: 5px; border-radius: 3px; overflow: hidden; background: color-mix(in srgb, var(--dline) 55%, transparent); gap: 1px; }
+.dshare-bar span { display: block; height: 100%; }
+.dshare-labels { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 3px; font: 9.5px var(--mono); color: var(--dsec); }
+.dfoot { display: flex; justify-content: space-between; gap: 8px; margin-top: 9px; padding-top: 6px; border-top: 1px solid var(--dline); font: 600 9.5px var(--mono); color: var(--dsec); }

@@ -695,6 +695,7 @@ function sessionUsageRows(sessions, windows = [], calibration = {}) {
       : (fiveEst || sevenEst) ? 'estimated' : 'tokens-only';
 
     rows[s.id] = {
+      provider,
       tokens,
       models,
       fiveHour: { estimated: fiveEst, attributed: fiveAttributed },

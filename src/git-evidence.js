@@ -55,6 +55,22 @@ function collectGit(projects, month, now = new Date(), spawn = spawnSync, dateRa
   }));
 }
 
+// Recent commits by the repo owner for the sidebar Changes timeline. Bounded and
+// read-only; newest first. Returns { commits } or { unavailable: true }.
+function recentCommits(root, { days = 30, limit = 30, now = new Date(), spawn = spawnSync } = {}) {
+  const to = new Date(now);
+  const from = new Date(to.getTime() - days * 24 * 3600 * 1000);
+  const repo = readRepository(root, from, to, spawn);
+  if (repo.unavailable) return { unavailable: true, commits: [] };
+  return {
+    ...(repo.authorUnknown ? { authorUnknown: true } : {}),
+    commits: repo.commits
+      .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+      .slice(0, limit)
+      .map(({ hash, at, subject }) => ({ commit: hash.slice(0, 10), at, subject }))
+  };
+}
+
 function summarizeGit(evidence) {
   if (!evidence?.count) return undefined;
   const all = evidence.repositories.flatMap((repo) => repo.commits.map(({ hash, at, subject }) =>
@@ -66,4 +82,4 @@ function summarizeGit(evidence) {
   return { count: evidence.count, first: evidence.first, last: evidence.last, commits };
 }
 
-module.exports = { collectGit, summarizeGit };
+module.exports = { collectGit, summarizeGit, recentCommits };

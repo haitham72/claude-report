@@ -2,6 +2,15 @@
 
 All notable changes are listed here, newest first.
 
+## 0.13.0
+
+- **Digest share card.** Metrics opens with a card on the All tab in Claude Desktop neutrals: Today / 7 days / 30 days / Project tabs, hero tokens with a rough API-price value, a day (or hour) chart with dashed weekly-reset lines, stat tiles, model chips, and a source share bar. Messages are prompts plus replies; edits count Claude file writes; time is Claude session spans.
+- **Richer plan sections.** History stats (5-hour caps, typical time to cap, average weekly peak), even-pace ticks on quota gauges, a stale-reading banner, top sessions ranked per window with rough per-session API-price dollars, and Codex live gauges from session logs.
+- **Sidebar refresh.** Claude Desktop orange accent in dark and light mode; the source submenu sits under the main Sessions/Metrics/Report/Connect tabs.
+- **Antigravity live quota.** Pool gauges with weekly bars, 24-hour trends, credits, and cache sizes from the IDE's local language server (read-only, localhost only, history kept 8 days). Stale numbers are never shown; the tab names the failed check. Off via `claudeReport.antigravityQuota.enabled`.
+- **Session search and timelines.** Sessions filter live by text; Search scans prompt text across scanned projects. Each session opens a Timeline of its prompts with copy-context to the clipboard. Changes loads the open project's recent commits.
+- **Prompting memory (opt-in).** The Report tab can remember the last coaching cards and show them for the next report; edit or clear anytime. Stored locally in `~/.claude-report/prompting-memory.json`, off by default.
+
 ## 0.12.10
 
 - **Unslop Metrics.** Shorter UI copy; less verbose runtime-log detail; zero cache fields hidden; no truth removed (`notSeen`, `estimated`, `not reported`, `failed`, `unknown`, `stale`, source limits, caveats).

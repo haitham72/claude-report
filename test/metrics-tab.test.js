@@ -381,3 +381,194 @@ test('Plan usage card hides provider heading when only one provider has data and
   assert.doesNotMatch(html, /bare-session-id-999/);
   assert.match(html, /Alpha 8% \(2 chats\)/);
 });
+
+const digestDays = ['2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06', '2026-12-07', '2026-12-08'];
+const digestHours = new Array(24).fill(0); digestHours[10] = 12; digestHours[14] = 5;
+const digest = {
+  days: digestDays,
+  sessions: 61, prompts: 400, turns: 500, messages: 900,
+  tokens: { input: 9400000, output: 2500000, cacheRead: 558000000, cacheCreate: 0, total: 570000000 },
+  edits: 5502, activeDays: 4, spanHours: 45.2,
+  daily: digestDays.map((day) => ({ day, tokens: day === '2026-12-03' ? 570000000 : 0, prompts: day === '2026-12-03' ? 400 : 0, turns: day === '2026-12-03' ? 500 : 0 })),
+  hours: digestHours,
+  models: [{ model: 'sonnet-4-5', tokens: 500000000 }, { model: 'gpt-5', tokens: 70000000 }],
+  apiValue: { value: 375.4, coverage: 0.9 },
+  bySource: [{ id: 'claude', label: 'Claude', tokens: 500000000, sessions: 10 }, { id: 'codex', label: 'Codex', tokens: 70000000, sessions: 45 }],
+  projects: [{ name: 'Alpha', tokens: 500000000, sessions: 10, prompts: 300 }, { name: 'Beta', tokens: 70000000, sessions: 45, prompts: 100 }]
+};
+
+test('digest card renders hero, tiles, models, share bar, and footer', () => {
+  const html = M.renderDigest({ week: digest }, {});
+  for (const s of ['My last 7 days of AI coding', '570M', 'tokens', '$375', 'at API prices', 'Projects worked on',
+    'Sessions', 'Messages sent', 'File edits', 'Active days', 'Time spent', 'Models', 'sonnet-4-5',
+    'Claude 88%', 'Codex 12%', 'Claude Report', 'Tracked locally']) {
+    assert.ok(html.includes(s), s);
+  }
+  assert.ok(html.includes('>61<') && html.includes('>900<') && html.includes('>5.5k<') && html.includes('>4/7<') && html.includes('>45h<'));
+  assert.match(html, /peak 570M/);
+  assert.match(html, /Claude file writes/);
+});
+
+test('digest range tabs switch datasets and hide missing ones', () => {
+  const today = { ...digest, days: ['2026-12-08'], daily: [{ day: '2026-12-08', tokens: 10, prompts: 1, turns: 1 }] };
+  const html = M.renderDigest({ today, week: digest }, { range: 'today' });
+  assert.match(html, /My day of AI coding/);
+  assert.match(html, /Hour by hour/);
+  assert.match(html, /data-drange="today" aria-selected="true"/);
+  assert.doesNotMatch(html, /data-drange="project"/);
+  const month = M.renderDigest({ week: digest, month: digest }, { range: 'month' });
+  assert.match(month, /My last 30 days of AI coding/);
+  const project = M.renderDigest({ week: digest, project: { ...digest, project: 'Alpha' } }, { range: 'project' });
+  assert.match(project, /Alpha · last 7 days/);
+  // Unknown ranges fall back to the week.
+  assert.match(M.renderDigest({ week: digest }, { range: 'nope' }), /My last 7 days/);
+});
+
+test('digest hides the dollar line when prices cannot cover the tokens', () => {
+  assert.doesNotMatch(M.renderDigest({ week: { ...digest, apiValue: { value: 375, coverage: 0.2 } } }, {}), /\$375/);
+  assert.doesNotMatch(M.renderDigest({ week: { ...digest, apiValue: { value: 0, coverage: 1 } } }, {}), /at API prices/);
+});
+
+test('digest marks weekly resets with a dashed line on day charts only', () => {
+  const wr = Math.floor(new Date(2026, 11, 7, 5, 0).getTime() / 1000);
+  const html = M.renderDigest({ week: digest }, { history: [{ t: 1, w: 40, wr }] });
+  assert.match(html, /dbar reset/);
+  assert.match(html, /weekly reset/);
+  assert.match(html, /Dashed marks the weekly reset/);
+  assert.doesNotMatch(M.renderDigest({ week: digest }, {}), /dbar [a-z ]*reset/);
+  const today = { ...digest, days: ['2026-12-08'], daily: [{ day: '2026-12-08', tokens: 10, prompts: 1, turns: 1 }] };
+  assert.doesNotMatch(M.renderDigest({ today }, { range: 'today', history: [{ t: 1, w: 40, wr }] }), /reset/);
+});
+
+test('digest renders nothing without datasets', () => {
+  assert.strictEqual(M.renderDigest(null, {}), '');
+  assert.strictEqual(M.renderDigest({}, {}), '');
+  assert.strictEqual(M.renderDigest({ week: {} }, {}), '');
+});
+
+test('tokenless sources lead the card with turns, not a zero', () => {
+  const agy = {
+    days: digestDays, sessions: 5, prompts: 3, turns: 120, messages: 123,
+    tokens: { input: 0, output: 0, cacheRead: 0, cacheCreate: 0, total: 0 },
+    edits: 0, activeDays: 2, spanHours: 0,
+    daily: digestDays.map((day) => ({ day, tokens: 0, prompts: 0, turns: day === '2026-12-07' ? 120 : 0 })),
+    hours: new Array(24).fill(0),
+    models: [{ model: 'antigravity', tokens: 0 }],
+    apiValue: { value: 0, coverage: 0 },
+    bySource: [], projects: [{ name: 'Alpha', tokens: 0, sessions: 5, prompts: 3 }]
+  };
+  const html = M.renderDigest({ week: agy }, {});
+  assert.match(html, /dbig">120 <span>turns<\/span>/);
+  assert.match(html, /Day by day · turns/);
+  assert.match(html, /peak 120 turns/);
+  assert.doesNotMatch(html, /dchip/);
+  assert.doesNotMatch(html, /at API prices/);
+});
+
+test('history block counts caps, median time to cap, and weekly peak', () => {
+  const H = 3600000, t0 = 1e12;
+  const sr1 = Math.floor((t0 + 5 * H) / 1000), sr2 = Math.floor((t0 + 10 * H) / 1000);
+  const wr = Math.floor((t0 + 7 * 24 * H) / 1000);
+  const h = [
+    { t: t0, s: 10, sr: sr1, w: 10, wr },
+    { t: t0 + 2 * H, s: 100, sr: sr1, w: 30, wr },
+    { t: t0 + 6 * H, s: 20, sr: sr2, w: 40, wr },
+    { t: t0 + 9 * H, s: 100, sr: sr2, w: 60, wr }
+  ];
+  const html = M.renderPlan({ live: null, history: h, now: t0 + 10 * H });
+  assert.match(html, /History/);
+  assert.match(html, />2<.*5h caps/s);
+  assert.match(html, /3h 0m/);
+  assert.match(html, />60%</);
+});
+
+test('gauges carry an even-pace tick and stale readings get a banner', () => {
+  const now = 1e12, reset = (now + 2 * 3600000) / 1000;
+  const fresh = { fiveHour: { pct: 40, resetsAt: reset, seenAt: now - 60000 }, sevenDay: null };
+  const html = M.renderPlan({ live: fresh, history: [], now });
+  assert.match(html, /class="pace"/);
+  assert.doesNotMatch(html, /may be stale/);
+  const stale = { fiveHour: { pct: 40, resetsAt: reset, seenAt: now - 3600000 }, sevenDay: null };
+  assert.match(M.renderPlan({ live: stale, history: [], now }), /may be stale/);
+});
+
+test('current windows rank top sessions with dollars', () => {
+  const now = new Date(2026, 10, 30, 12, 0).getTime();
+  const sec = (y, m, d, h, min) => Math.floor(new Date(y, m, d, h, min).getTime() / 1000);
+  const planUsage = {
+    providers: [{
+      provider: 'claude', label: 'Claude',
+      current: { start: sec(2026, 10, 30, 9, 0), resetsAt: sec(2026, 10, 30, 14, 0), startPct: 2, endPct: 10, deltaPct: 8, projects: [], reportRuns: 0, notSeen: 0 },
+      earlier: [], week: null
+    }]
+  };
+  const extra = {
+    sessions: [{ id: 'a', title: 'Alpha work' }, { id: 'b', title: 'Beta work' }],
+    sessionUsage: {
+      a: { provider: 'claude', tokens: 1000, usd: 1.5, fiveHour: { attributed: 6, estimated: null }, models: [] },
+      b: { provider: 'claude', tokens: 500, usd: null, fiveHour: { attributed: 2, estimated: null }, models: [] }
+    }
+  };
+  const html = M.renderPlan({ live: null, history: [], now, planUsage, sessions: extra.sessions, sessionUsage: extra.sessionUsage });
+  assert.match(html, /Top sessions/);
+  assert.ok(html.indexOf('Alpha work') < html.indexOf('Beta work'));
+  assert.match(html, /6% · 1k · \$1\.5/);
+});
+
+test('codex gauges render share and reset without a trend', () => {
+  const now = 1e12;
+  const html = M.renderCodexGauges({ live: { fiveHour: { pct: 55, resetsAt: now / 1000 + 3600 }, sevenDay: null }, now });
+  assert.match(html, /5-hour session/);
+  assert.match(html, /55%/);
+  assert.match(html, /From Codex session logs/);
+  assert.doesNotMatch(html, /Trend/);
+});
+
+const agyLive = {
+  state: 'ok', planTier: 'Google AI Pro',
+  pools: [
+    { id: 'gemini', label: 'Gemini', usedPct: 20, resetsAtMs: 1e12 + 5 * 3600000, weekly: { usedPct: 40, resetsAtMs: 1e12 + 4 * 86400000 }, fromWeekly: false },
+    { id: '3p', label: 'Claude & GPT', usedPct: 90, resetsAtMs: 1e12 + 86400000, weekly: { usedPct: 95, resetsAtMs: 1e12 + 5 * 86400000 }, fromWeekly: true }
+  ],
+  history: { gemini: [{ t: 1e12 - 3600000, used: 10 }, { t: 1e12, used: 20 }] },
+  credits: { promptAvailable: 250, promptMonthly: 1000, subscription: 75, flow: null },
+  caches: { app: 'antigravity', brain: 4500000, conversations: 74200000 }
+};
+
+test('antigravity gauges show pools, weekly bars, trend, credits, and cache', () => {
+  const html = M.renderAntigravityGauges(agyLive, 1e12);
+  for (const s of ['Live quota', 'Gemini', 'Claude &amp; GPT', '20%', '90%', 'Weekly 40%',
+    'Prompt credits', '250 of 1k', 'Subscription', 'Cache: Brain 4.3 MB', 'Unofficial']) {
+    assert.ok(html.includes(s), s);
+  }
+  assert.match(html, /class="pace"/);
+  assert.match(html, /weekly/);
+  assert.doesNotMatch(html, /Flow credits/);
+  // The weekly-fallback pool shows its reading once, in the gauge head.
+  assert.match(html, /Claude &amp; GPT · weekly/);
+  assert.doesNotMatch(html, /Weekly 95%/);
+  assert.match(html, /Weekly 40%/);
+});
+
+test('antigravity states explain themselves and never show stale numbers', () => {
+  assert.strictEqual(M.renderAntigravityGauges(null, 1e12), '');
+  assert.match(M.renderAntigravityGauges({ state: 'not-found' }, 1e12), /not found/);
+  assert.match(M.renderAntigravityGauges({ state: 'auth' }, 1e12), /refused/);
+  assert.match(M.renderAntigravityGauges({ state: 'error' }, 1e12), /unavailable/);
+  assert.match(M.renderAntigravityGauges({ state: 'ok', pools: [] }, 1e12), /unavailable/);
+});
+
+test('antigravity trend plots only the gauge window across toggles', () => {
+  const t = 1e12;
+  const mixed = [
+    { t: t - 3600000, used: 20, w: '5h' }, { t: t - 1800000, used: 20, w: '5h' },
+    { t: t - 900000, used: 80, w: 'weekly' }, { t, used: 82, w: 'weekly' }
+  ];
+  const base = { state: 'ok', caches: null, credits: null };
+  const five = M.renderAntigravityGauges({ ...base, pools: [{ id: 'g', label: 'G', usedPct: 20, resetsAtMs: null, weekly: null, fromWeekly: false }], history: { g: mixed } }, t);
+  assert.match(five, /Stable/);
+  assert.doesNotMatch(five, /<svg class="spark"/);
+  const weekly = M.renderAntigravityGauges({ ...base, pools: [{ id: 'g', label: 'G', usedPct: 82, resetsAtMs: null, weekly: { usedPct: 82, resetsAtMs: null }, fromWeekly: true }], history: { g: mixed } }, t);
+  assert.match(weekly, /<svg class="spark"/);
+  assert.doesNotMatch(weekly, /Stable/);
+});

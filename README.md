@@ -19,6 +19,8 @@ Claude Report shows your Claude Code, Codex, Antigravity and Cursor usage inside
 ## Also included
 
 - **Sessions:** browse your Claude Code history and resume any session in its own folder.
+- **Digest:** a Last 7 days card with sessions, messages, tokens, edits, active days, and top projects.
+- **Search and memory:** filter sessions, search prompt text, open timelines with copy-context, and optionally carry coaching forward.
 - **Status bar:** model, context, and five-hour and weekly usage as small bars.
 - **Tidy sidebar:** sections fold from their headings, and long lists show the first rows with the rest behind a scrollable "more".
 - **Cloud or local:** choose a signed-in CLI and its models to write your report, or use LM Studio or Ollama on your machine. Cloud previews estimate the share of your subscription when local quota history supports it and show the expected workload otherwise.

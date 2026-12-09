@@ -1,10 +1,10 @@
 <style>
-/* Claude Report sidebar. Layout, spacing and type follow Claude Control (MIT, Lucas do Nordeste): a dense HUD that takes its background and text from the VS Code theme, mono labels, thin rules. Only the colours are Claude Report's: a blue accent, and one colour per project. */
+/* Claude Report sidebar. Layout, spacing and type follow Claude Control (MIT, Lucas do Nordeste): a dense HUD that takes its background and text from the VS Code theme, mono labels, thin rules. Only the colours are Claude Report's: a Claude Desktop orange accent, and one colour per project. */
 :root {
-  --accent: #4f8cff;
-  --accent-dim: #4f8cff33;
-  --accent-soft: #4f8cff18;
-  --accent-line: #4f8cff;
+  --accent: #d97757;
+  --accent-dim: #d9775733;
+  --accent-soft: #d9775718;
+  --accent-line: #d97757;
   --led-on: #34c759;
   --led-off: #5a5a5a;
   --warn: #ff9f0a;
@@ -23,7 +23,7 @@
   --c6: #5e5ce6; --c7: #ffd60a; --c8: #ff453a; --c9: #63e6e2; --c10: #ac8e68; --c11: #64d2ff;
 }
 body.vscode-light, body.vscode-high-contrast-light {
-  --accent: #2563d6; --accent-dim: #2563d633; --accent-soft: #2563d618;
+  --accent: #c15f3c; --accent-dim: #c15f3c33; --accent-soft: #c15f3c18;
   --warn-text: #8a6200; --danger-text: #b3312b;
   --c0: #007aff; --c1: #34c759; --c2: #ff9500; --c3: #ff2d55; --c4: #af52de; --c5: #30b0c7;
   --c6: #5856d6; --c7: #e0a800; --c8: #ff3b30; --c9: #00a89f; --c10: #a2845e; --c11: #32ade6;
@@ -210,6 +210,21 @@ html, body { margin: 0; padding: 0; font-family: var(--vscode-font-family); font
 .usage-line { font-family: var(--mono); font-size: 10px; color: var(--mute); line-height: 1.4; flex: 1 1 140px; min-width: 0; }
 .usage-detail { border-top: 1px solid var(--hair-soft); padding-top: 5px; font-family: var(--mono); font-size: 9.5px; color: var(--mute2); line-height: 1.45; display: flex; flex-direction: column; gap: 3px; }
 .sess-chip { display: inline-block; margin-top: 2px; font-family: var(--mono); font-size: 9.5px; color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.search-row { display: flex; gap: 6px; margin: 6px 14px 2px; }
+.search-row .cp-in { flex: 1; min-width: 0; }
+.search-row .btn { width: auto; flex: 0 0 auto; }
+.linkbtn { appearance: none; border: 0; background: transparent; padding: 0; cursor: pointer; color: var(--accent); font: inherit; font-size: 11px; }
+.linkbtn:hover { text-decoration: underline; }
+.tl-item { padding: 5px 14px 5px 12px; font-size: 11px; line-height: 1.45; color: var(--mute); border-left: 2px solid var(--hair); margin: 2px 14px 2px 22px; }
+.tl-at { font-family: var(--mono); font-size: 9px; color: var(--mute2); display: block; }
+.mem-card { margin: 4px 14px; padding: 8px 10px; border: 1px solid var(--hair); border-radius: 8px; font-size: 11.5px; line-height: 1.5; }
+.mem-card b { display: block; font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: var(--mute2); margin-top: 6px; }
+.mem-card b:first-child { margin-top: 0; }
+.mem-card textarea { width: 100%; min-height: 38px; resize: vertical; }
+.mem-actions { display: flex; gap: 6px; margin-top: 8px; }
+.mem-actions .btn { width: auto; }
+.chg-item { padding: 4px 14px; font-size: 11px; }
+.chg-item .d { color: var(--mute2); font-family: var(--mono); font-size: 9.5px; }
 /*__METRICS_CSS__*/
 .row .state { width: auto; min-width: 24px; }
 </style>
@@ -226,6 +241,7 @@ html, body { margin: 0; padding: 0; font-family: var(--vscode-font-family); font
   S.more = saved.more && typeof saved.more === 'object' ? saved.more : {};
   S.cloudOpen = saved.cloudOpen && typeof saved.cloudOpen === 'object' ? saved.cloudOpen : {};
   S.cloudRole = saved.cloudRole === 'overview' ? 'overview' : 'project';
+  S.drange = typeof saved.drange === 'string' ? saved.drange : null;
   S.estimate = null;
   S.estimateKey = '';
   S.estimateRequest = 0;
@@ -345,13 +361,13 @@ html, body { margin: 0; padding: 0; font-family: var(--vscode-font-family); font
   };
   var TABS = [['sessions', 'Sessions'], ['metrics', 'Metrics'], ['report', 'Report'], ['connect', 'Connect']];
   var post = function (m) { api.postMessage(m); };
-  var persist = function () { api.setState({ tab: S.tab, openOnly: S.openOnly, sessOnly: S.sessOnly, metricSource: S.metricSource, sel: S.sel, progressView: S.progressView, closed: S.closed, more: S.more, cloudOpen: S.cloudOpen, cloudRole: S.cloudRole }); };
+  var persist = function () { api.setState({ tab: S.tab, openOnly: S.openOnly, sessOnly: S.sessOnly, metricSource: S.metricSource, sel: S.sel, progressView: S.progressView, closed: S.closed, more: S.more, cloudOpen: S.cloudOpen, cloudRole: S.cloudRole, drange: S.drange }); };
 
   // A section heading that folds its section: the whole heading is the target, the inner button
   // gives keyboard focus and the expanded state. Links and buttons in `extra` keep their own actions.
   var CHEV = '<svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>';
   // Sections folded until the person opens them; the header still shows the current choice.
-  var CLOSED_BY_DEFAULT = { 'r-model': true };
+  var CLOSED_BY_DEFAULT = { 'r-model': true, 's-changes': true };
   var shut = function (key) { return Object.prototype.hasOwnProperty.call(S.closed, key) ? !!S.closed[key] : !!CLOSED_BY_DEFAULT[key]; };
   function head(key, label, extra, cls) {
     var open = !shut(key);
@@ -405,18 +421,30 @@ html, body { margin: 0; padding: 0; font-family: var(--vscode-font-family); font
     var reading = d.live && (d.live.fiveHour || d.live.sevenDay);
     var lead = d.connected === false && planTab && !reading
       ? '<div class="cp-lead"><span>No plan reading yet. Sign in to Claude Code, or connect its status line.</span><button data-tab="connect">Connect</button></div>' : '';
+    var agyEarly = selected === 'antigravity' && d.antigravityLive
+      ? window.ClaudeReportMetrics.renderAntigravityGauges(d.antigravityLive, Date.now()) : '';
     if (!d.metrics) {
       var rest = d.error ? '<div class="cp-note">' + esc(d.error) + '</div>' : '<div class="spark-empty">Reading 30 days of usage…</div>';
-      if (!planTab) return d.error ? rest : splash('Reading 30 days of usage…');
-      return lead + window.ClaudeReportMetrics.renderPlan({ live: d.live, history: d.planHistory, planUsage: d.planUsage }) + rest;
+      if (!planTab) {
+        if (selected === 'antigravity' && (agyEarly || d.error)) return agyEarly + rest;
+        return d.error ? rest : splash('Reading 30 days of usage…');
+      }
+      return lead + window.ClaudeReportMetrics.renderPlan({ live: d.live, history: d.planHistory, planUsage: d.planUsage, sessions: d.sessions, sessionUsage: d.sessionUsage }) + rest;
     }
     var metrics = source ? source.metrics : d.metrics;
     var plan = planTab && metrics.showUsageTrend !== false;
-    return lead + window.ClaudeReportMetrics.render(Object.assign({}, metrics, {
+    var digests = d.digests || (d.digest ? { all: { week: d.digest } } : null);
+    var cardSet = digests && selected === 'all' ? (digests.all || digests) : null;
+    var digest = cardSet ? window.ClaudeReportMetrics.renderDigest(cardSet, { more: S.more, range: S.drange, history: d.planHistory || metrics.history }) : '';
+    var codex = selected === 'codex' && d.codexLive ? window.ClaudeReportMetrics.renderCodexGauges({ live: d.codexLive, planUsage: d.planUsage, sessions: d.sessions, sessionUsage: d.sessionUsage }) : '';
+    var agy = selected === 'antigravity' && d.antigravityLive ? window.ClaudeReportMetrics.renderAntigravityGauges(d.antigravityLive, Date.now()) : '';
+    return lead + digest + codex + agy + window.ClaudeReportMetrics.render(Object.assign({}, metrics, {
       showUsageTrend: plan,
       live: d.live || metrics.live,
       history: d.planHistory || metrics.history,
-      planUsage: d.planUsage
+      planUsage: d.planUsage,
+      sessions: d.sessions,
+      sessionUsage: d.sessionUsage
     }), { openOnly: S.openOnly, more: S.more });
   }
 
@@ -428,6 +456,38 @@ html, body { margin: 0; padding: 0; font-family: var(--vscode-font-family); font
     var list = d.sessions.filter(function (x) { return !only || x.project === d.openProject; });
     var h = '<div class="row act click" data-act="newSession"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg><div class="body"><div class="l">New session</div></div></div>';
     h += '<div class="row click' + (d.openProject ? '' : ' off') + '" data-act="sessOnly"><div class="body"><div class="l">Only the open project</div></div><button type="button" class="option-switch" role="switch" data-act="sessOnly" aria-checked="' + !!only + '" aria-label="Only the open project"' + (d.openProject ? '' : ' disabled') + '><span class="sw' + (only ? ' on' : '') + '"></span></button><span class="state">' + (only ? 'ON' : 'OFF') + '</span></div>';
+    h += '<div class="search-row"><input type="search" id="session-search" class="cp-in" placeholder="Filter sessions…" value="' + esc(S.sessionQuery || '') + '" aria-label="Filter sessions">' +
+      '<button type="button" class="btn sm" data-act="searchPrompts" title="Search prompt text across the scanned projects">Search</button></div>';
+    if (S.searchResults) {
+      var hits = S.searchResults.hits || [];
+      h += head('s-results', 'Prompt matches', '<span class="path">' + hits.length + '</span>');
+      if (!shut('s-results')) {
+        h += hits.length ? hits.map(function (hit) {
+          return '<div class="row"><div class="body"><div class="l">' + esc(hit.excerpt) + '</div><div class="d">' + esc(hit.project || '') + (hit.at ? ' · ' + esc(String(hit.at).slice(0, 10)) : '') + '</div></div>' +
+            (hit.session ? '<button type="button" class="linkbtn" data-timeline="' + esc(hit.session) + '">Open</button>' : '') + '</div>';
+        }).join('') : '<div class="cp-note">No prompt matches for “' + esc(S.searchResults.query) + '”.</div>';
+      }
+    }
+    if (S.timeline) {
+      h += head('s-timeline', 'Timeline', '<span class="path cp-links"><a data-act="copyCtx">copy context</a> · <a data-act="closeTimeline">close</a></span>');
+      if (!shut('s-timeline')) {
+        h += '<div class="cp-note">' + esc(S.timeline.title || '') + (S.copied === S.timeline.id ? ' · Copied to the clipboard.' : '') + '</div>';
+        h += S.timeline.prompts.length ? S.timeline.prompts.map(function (p) {
+          return '<div class="tl-item"><span class="tl-at">' + esc(p.at ? String(p.at).slice(0, 16).replace('T', ' ') : '') + '</span>' + esc(p.text) + '</div>';
+        }).join('') : '<div class="cp-note">No prompts found in this session.</div>';
+      }
+    }
+    h += head('s-changes', 'Changes', '<span class="path">' + esc(d.openProject || '') + '</span>');
+    if (!shut('s-changes')) {
+      if (S.changes) {
+        var commits = S.changes.commits || [];
+        h += commits.length ? commits.map(function (c) {
+          return '<div class="chg-item"><div>' + esc(c.subject || '(no subject)') + '</div><div class="d">' + esc(c.commit || '') + (c.at ? ' · ' + esc(String(c.at).slice(0, 10)) : '') + '</div></div>';
+        }).join('') : '<div class="cp-note">' + (S.changes.unavailable ? 'No Git history for the open folder.' : 'No commits in the last 30 days.') + '</div>';
+      } else {
+        h += '<div class="cp-note"><button type="button" class="linkbtn" data-act="changes">Load recent commits</button> for the open project.</div>';
+      }
+    }
     if (!list.length) return h + '<div class="cp-note">No sessions yet. Start one with Claude Code and it shows up here.</div>';
     ['Active', 'Today', 'Yesterday', 'Earlier'].forEach(function (g) {
       var rows = list.filter(function (x) { return x.group === g; });
@@ -438,7 +498,7 @@ html, body { margin: 0; padding: 0; font-family: var(--vscode-font-family); font
       h += fold(key, rows.map(function (x) {
         var su = d.sessionUsage && d.sessionUsage[x.id];
         var chip = sessionChip(su);
-        return '<div class="row click" data-sid="' + esc(x.id) + '" data-cwd="' + esc(x.cwd || '') + '" title="' + esc(x.title) + '"><span class="led ' + (x.active ? (x.status === 'busy' ? 'run' : 'on') : '') + '"></span><div class="body"><div class="l">' + esc(x.title) + '</div><div class="d">' + esc(x.project || '') + '</div>' + chip + '</div><span class="state">' + esc(x.age) + '</span></div>';
+        return '<div class="row click" data-sid="' + esc(x.id) + '" data-cwd="' + esc(x.cwd || '') + '" data-search="' + esc(((x.title || '') + ' ' + (x.project || '')).toLowerCase()) + '" title="' + esc(x.title) + '"><span class="led ' + (x.active ? (x.status === 'busy' ? 'run' : 'on') : '') + '"></span><div class="body"><div class="l">' + esc(x.title) + '</div><div class="d">' + esc(x.project || '') + ' · <button type="button" class="linkbtn" data-timeline="' + esc(x.id) + '">Timeline</button></div>' + chip + '</div><span class="state">' + esc(x.age) + '</span></div>';
       }), 8);
     });
     return h;
@@ -608,6 +668,26 @@ html, body { margin: 0; padding: 0; font-family: var(--vscode-font-family); font
     }).join('');
   }
 
+  // Scoped prompting memory: last report's coaching, carried forward when opted in.
+  function memoryCard(d) {
+    var mem = (d.memory && d.memory.memory) || null;
+    var on = !!(d.memory && d.memory.enabled);
+    var h = head('r-memory', 'Prompting memory', '<span class="path">' + (on ? 'on' : 'off') + '</span>', 'sub');
+    if (shut('r-memory')) return h;
+    h += '<div class="row click" data-act="memoryToggle"><div class="body"><div class="l">Remember coaching</div><div class="d">carry this report’s strength, watch and habit into the next one</div></div><button type="button" class="option-switch" role="switch" aria-checked="' + on + '" aria-label="Remember coaching"><span class="sw' + (on ? ' on' : '') + '"></span></button><span class="state">' + (on ? 'ON' : 'OFF') + '</span></div>';
+    if (!mem) return h + '<div class="cp-note">No memory yet. Finish a report with coaching while this is on.</div>';
+    if (S.memoryEdit) {
+      h += '<div class="mem-card"><b>Strength</b><textarea id="mem-strength" class="cp-in">' + esc(mem.strength.text) + '</textarea>' +
+        '<b>Watch</b><textarea id="mem-watch" class="cp-in">' + esc(mem.watch.text) + '</textarea>' +
+        '<b>Habit</b><textarea id="mem-habit" class="cp-in">' + esc(mem.habit.text) + '</textarea>' +
+        '<div class="mem-actions"><button type="button" class="btn sm" data-act="memorySave">Save</button><button type="button" class="btn sm" data-act="memoryCancel">Cancel</button></div></div>';
+    } else {
+      h += '<div class="mem-card"><b>Strength</b>' + esc(mem.strength.text) + '<b>Watch</b>' + esc(mem.watch.text) + '<b>Habit</b>' + esc(mem.habit.text) +
+        '<div class="mem-actions"><button type="button" class="btn sm" data-act="memoryEdit">Edit</button><button type="button" class="btn sm" data-act="memoryClear">Clear</button></div></div>';
+    }
+    return h;
+  }
+
   function reportPage() {
     var d = S.d || {};
     var picks = d.reportProjects || [];
@@ -723,6 +803,8 @@ html, body { margin: 0; padding: 0; font-family: var(--vscode-font-family); font
     h += '</div>';
 
     h += reportProgress();
+
+    h += memoryCard(d);
 
     var reps = d.reports || [];
     if (reps.length || d.archivedReportCount > 0) {
@@ -865,7 +947,7 @@ html, body { margin: 0; padding: 0; font-family: var(--vscode-font-family); font
     requestEstimate();
     var page = S.tab === 'report' ? reportPage() : S.tab === 'connect' ? connectPage() : S.tab === 'metrics' ? metricsPage() : sessionsPage();
     var markup = '<div class="top"><div class="hdr">' + I.mark + '<div class="title"><b>Claude Report</b><span>' + esc((S.d && S.d.version) || '') + '</span></div><div class="spacer"></div>' +
-      '<button class="iconbtn' + (S.spin ? ' spin' : '') + '" data-act="refresh" title="Refresh">' + I.refresh + '</button></div>' + (S.tab === 'metrics' ? sourceButtons() : '') + tabs() + '</div><div id="page">' + page + '</div>';
+      '<button class="iconbtn' + (S.spin ? ' spin' : '') + '" data-act="refresh" title="Refresh">' + I.refresh + '</button></div>' + tabs() + (S.tab === 'metrics' ? sourceButtons() : '') + '</div><div id="page">' + page + '</div>';
     if (markup === lastMarkup) return;
     lastMarkup = markup;
     var focused = document.activeElement && document.activeElement.id;
@@ -879,7 +961,8 @@ html, body { margin: 0; padding: 0; font-family: var(--vscode-font-family); font
       var list = app.querySelector('[data-list="' + key + '"] .hrows-list');
       if (list) list.scrollTop = scrolls[key];
     });
-    if (focused && (/^(?:progress-(toggle|list|flow|cancel)|usage-details-toggle|report-option-\w+(?:-\w+)?|range-[\w-]+|report-range-\w+)$/.test(focused) || focused.startsWith('cloud-control-'))) {
+    if (S.tab === 'sessions' && S.sessionQuery) applySessionFilter();
+    if (focused && (/^(?:progress-(toggle|list|flow|cancel)|usage-details-toggle|report-option-\w+(?:-\w+)?|range-[\w-]+|report-range-\w+|session-search)$/.test(focused) || focused.startsWith('cloud-control-'))) {
       var replacement = document.getElementById(focused);
       replacement?.focus?.();
     }
@@ -934,7 +1017,7 @@ html, body { margin: 0; padding: 0; font-family: var(--vscode-font-family); font
       render();
       return;
     }
-    var t = e.target.closest('[data-tab],[data-act],[data-proj],[data-opt],[data-fmt],[data-sid],[data-eng],[data-lm],[data-mode],[data-source],[data-thinking],[data-fold],[data-key],[data-cloud-provider],[data-cloud-role],[data-cloud-model],[data-cloud-effort],[data-cloud-signin],[data-cloud-switch],[data-range-preset]');
+    var t = e.target.closest('[data-tab],[data-act],[data-proj],[data-opt],[data-fmt],[data-sid],[data-timeline],[data-eng],[data-lm],[data-mode],[data-source],[data-drange],[data-thinking],[data-fold],[data-key],[data-cloud-provider],[data-cloud-role],[data-cloud-model],[data-cloud-effort],[data-cloud-signin],[data-cloud-switch],[data-range-preset]');
     if (!t || !t.dataset) return;
     if (t.dataset.rangePreset) {
       var preset = rangePreset(t.dataset.rangePreset);
@@ -953,6 +1036,7 @@ html, body { margin: 0; padding: 0; font-family: var(--vscode-font-family); font
     if (t.dataset.fold) { S.closed[t.dataset.fold] = !shut(t.dataset.fold); persist(); render(); return; }
     if (t.dataset.key) { S.more[t.dataset.key] = !S.more[t.dataset.key]; persist(); render(); return; }
     if (t.dataset.source) { S.metricSource = t.dataset.source; persist(); render(); return; }
+    if (t.dataset.drange) { S.drange = t.dataset.drange; persist(); render(); return; }
     if (t.dataset.cloudProvider) { pickCloudProvider(t.dataset.cloudProvider); return; }
     if (t.dataset.cloudRole) {
       S.cloudRole = t.dataset.cloudRole === 'overview' ? 'overview' : 'project';
@@ -987,6 +1071,7 @@ html, body { margin: 0; padding: 0; font-family: var(--vscode-font-family); font
     if (t.dataset.thinking) { pending(); post({ cmd: 'localThinking', enabled: t.dataset.thinking === 'on' }); return; }
     if (t.dataset.eng) { pending(); post({ cmd: 'localEngine', engine: t.dataset.eng }); return; }
     if (t.dataset.lm) { pending(); post({ cmd: 'localPick', model: t.dataset.lm }); return; }
+    if (t.dataset.timeline) { post({ cmd: 'sessionTimeline', id: t.dataset.timeline }); return; }
     if (t.dataset.sid) { post({ cmd: 'resume', id: t.dataset.sid, cwd: t.dataset.cwd, title: t.title }); return; }
     if (t.dataset.opt) {
       var key = t.dataset.opt;
@@ -1047,6 +1132,20 @@ html, body { margin: 0; padding: 0; font-family: var(--vscode-font-family); font
     else if (a === 'dropChain') post({ cmd: 'dropChain' });
     else if (a === 'newSession') post({ cmd: 'newSession' });
     else if (a === 'sessOnly') { S.sessOnly = !S.sessOnly; persist(); render(); }
+    else if (a === 'searchPrompts') { post({ cmd: 'searchPrompts', query: S.sessionQuery || '' }); }
+    else if (a === 'changes') { post({ cmd: 'projectChanges' }); }
+    else if (a === 'copyCtx') { if (S.timeline) post({ cmd: 'copyContext', id: S.timeline.id, query: S.sessionQuery || '' }); }
+    else if (a === 'closeTimeline') { S.timeline = null; S.copied = null; render(); }
+    else if (a === 'memoryToggle') { post({ cmd: 'memoryEnabled', enabled: !(S.d && S.d.memory && S.d.memory.enabled) }); }
+    else if (a === 'memoryEdit') { S.memoryEdit = true; render(); }
+    else if (a === 'memoryCancel') { S.memoryEdit = false; render(); }
+    else if (a === 'memorySave') {
+      var ms = document.getElementById('mem-strength'), mw = document.getElementById('mem-watch'), mh = document.getElementById('mem-habit');
+      S.memoryEdit = false;
+      post({ cmd: 'memorySave', strength: ms ? ms.value : '', watch: mw ? mw.value : '', habit: mh ? mh.value : '' });
+      render();
+    }
+    else if (a === 'memoryClear') { S.memoryEdit = false; post({ cmd: 'memoryClear' }); }
     else if (a === 'localScan') { pending(); post({ cmd: 'localScan' }); }
     else if (a === 'cloudScan') { post({ cmd: 'cloudScan' }); }
     else if (a === 'openEngine') { S.local = Object.assign({}, S.local, { checking: true }); render(); post({ cmd: 'openEngine' }); }
@@ -1062,8 +1161,23 @@ html, body { margin: 0; padding: 0; font-family: var(--vscode-font-family); font
     if (el && el.dataset && el.dataset.optInput) post({ cmd: 'opt', key: el.dataset.optInput, value: el.value });
   });
 
+  // Live session filter: hides rows in place, so typing never loses focus to a redraw.
+  function applySessionFilter() {
+    var q = (S.sessionQuery || '').toLowerCase().trim();
+    if (!app.querySelectorAll) return;
+    Array.prototype.forEach.call(app.querySelectorAll('[data-sid]'), function (row) {
+      var hay = row.getAttribute('data-search') || '';
+      row.style.display = !q || hay.indexOf(q) >= 0 ? '' : 'none';
+    });
+  }
+
   app.addEventListener('input', function (e) {
     var el = e && e.target;
+    if (el && el.id === 'session-search') {
+      S.sessionQuery = el.value || '';
+      applySessionFilter();
+      return;
+    }
     if (!el || (el.id !== 'range-from' && el.id !== 'range-to') || !S.range) return;
     if (el.id === 'range-from') S.range.from = el.value || '';
     else S.range.to = el.value || '';
@@ -1115,6 +1229,10 @@ html, body { margin: 0; padding: 0; font-family: var(--vscode-font-family); font
       render();
     }
     else if (m.type === 'test') { S.test = { ok: m.ok, lines: m.lines || [] }; render(); }
+    else if (m.type === 'searchResults') { S.searchResults = { query: m.query || '', hits: Array.isArray(m.hits) ? m.hits : [] }; S.tab = 'sessions'; persist(); render(); }
+    else if (m.type === 'timeline') { S.timeline = { id: m.id, title: m.title || '', prompts: Array.isArray(m.prompts) ? m.prompts : [] }; S.copied = null; S.tab = 'sessions'; persist(); render(); }
+    else if (m.type === 'copied') { S.copied = m.id; render(); }
+    else if (m.type === 'changes') { S.changes = { commits: Array.isArray(m.commits) ? m.commits : [], unavailable: !!m.unavailable }; render(); }
     else if (m.type === 'tab') { S.tab = m.tab; persist(); render(); }
     else if (m.type === 'runStart') {
       S.items = []; S.phases = []; S.result = null; S.stage = ''; S.stageText = ''; S.running = true; S.progressOpen = true; S.usageDetailsOpen = false;

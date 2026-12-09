@@ -43,7 +43,13 @@ const { requestBudget, mapLimit, plannedRequests, DEEP_CONCURRENCY } = require('
 const { readPrefs, writePref } = require('./src/prefs');
 const { exportReport, buildMessage, defaultBody } = require('./src/export');
 const { mailtoUrl } = require('./src/mail');
-const { lastDaysRange, dayList, projectNameOf, scrubDeep } = require('./src/scan');
+const { lastDaysRange, dayList, projectNameOf, gitRootOf, scrubDeep } = require('./src/scan');
+const { buildDigest } = require('./src/digest');
+const { estimateValue } = require('./src/api-prices');
+const { pollQuota, poolGauges, loadHistory, appendHistory, cacheSizes } = require('./src/antigravity-quota');
+const { findSessionFile, readSessionPrompts, searchScanPrompts, buildContextBlock } = require('./src/session-text');
+const { loadMemory, saveMemory, clearMemory, isMemoryEnabled, setMemoryEnabled } = require('./src/memory');
+const { recentCommits } = require('./src/git-evidence');
 const { readDateRange, checkDateRange, dateRangeLabel, reportBounds } = require('./src/report-window');
 const { PROVIDER_IDS, PROVIDERS, defaultCloudModels, providerEnvironment, runCloudProvider } = require('./src/cloud-providers');
 const { activeQuotaWindows, freshQuotaReading, estimateQuickWorkload, estimateDeepWorkload, estimateReviseWorkload, estimateSubscriptionImpact } = require('./src/quota-estimate');
@@ -60,6 +66,7 @@ const CLAUDE_SETTINGS = path.join(CLAUDE_DIR, 'settings.json');
 const STATUS_REFRESH_MS = 15000;
 const SCAN_MAX_AGE_MS = 120000;
 const WINDOW_DAYS = 30;
+const DIGEST_DAYS = 7;
 const MIN_PROMPTS = 1; // any project with prompts can be reported
 const COMMANDS = { open: 'claudeReport.openMetrics', connect: 'claudeReport.installHook' };
 
@@ -140,6 +147,14 @@ function openReport(month, run = '', { edit = false } = {}) {
 // Newest reading wins inside readLive.
 function planUsageEnabled() {
   try { return vscode.workspace.getConfiguration('claudeReport').get('planUsage.enabled') !== false; }
+  catch { return true; }
+}
+
+const ANTIGRAVITY_POLL_MS = 90000;
+const ANTIGRAVITY_MAX_BACKOFF_MS = 10 * 60000;
+
+function antigravityQuotaEnabled() {
+  try { return vscode.workspace.getConfiguration('claudeReport').get('antigravityQuota.enabled') !== false; }
   catch { return true; }
 }
 
@@ -566,6 +581,18 @@ async function resolveLocal(cfg, signal, { ask = true } = {}) {
 
 // --- sessions ---------------------------------------------------------------
 
+// A finished report carries its coaching into the scoped prompting memory when
+// the person opted in. Failures stay in the log; the report is already saved.
+function rememberAdvice(data) {
+  try {
+    if (!isMemoryEnabled(HOME_DIR)) return;
+    const advice = data && data.overview && data.overview.advice;
+    if (advice) saveMemory(HOME_DIR, advice, { month: data.month || '' });
+  } catch (e) {
+    log(`prompting memory: ${e && e.message}`);
+  }
+}
+
 function sessionRows() {
   const now = Date.now();
   try {
@@ -748,6 +775,9 @@ class Panel {
     this.cloudError = null;
     this.signInTerminals = new Set();
     this.lastMonthScan = null;
+    this.antigravityLive = null;
+    this.antigravityTimer = null;
+    this.antigravityMisses = 0;
     this.estimateRevision = 0;
     this.lastScan = readScanCache();
     this.savedScans = null; // the scan results last written to scan-cache.json
@@ -790,7 +820,8 @@ class Panel {
     view.onDidChangeVisibility(() => { if (view.visible) this.push(false); });
     this.poll = setInterval(() => { if (this.view && this.view.visible) this.push(false); }, 15000);
     if (this.poll.unref) this.poll.unref();
-    view.onDidDispose(() => { this.view = null; clearInterval(this.poll); });
+    this.ensureAntigravityPoll();
+    view.onDidDispose(() => { this.view = null; clearInterval(this.poll); this.stopAntigravityPoll(); });
   }
 
   post(m) {
@@ -830,6 +861,43 @@ class Panel {
     if (m.cmd === 'archivedReports') return this.reportManager.archivedReports();
     if (m.cmd === 'cancelReport') return activeReport?.abort();
     if (m.cmd === 'resume') return resumeSession(m.id, m.cwd, m.title);
+    if (m.cmd === 'searchPrompts') {
+      this.post({ type: 'searchResults', query: String(m.query || ''), hits: searchScanPrompts(this.lastMonthScan?.projects, m.query) });
+      return;
+    }
+    if (m.cmd === 'sessionTimeline') {
+      const file = findSessionFile(m.id);
+      const row = (this.lastState?.sessions || []).find((s) => s.id === m.id);
+      this.post({
+        type: 'timeline', id: String(m.id || ''), title: row ? row.title : '',
+        prompts: file ? readSessionPrompts(file).map((p) => ({ at: p.at, text: p.text.slice(0, 200) })) : []
+      });
+      return;
+    }
+    if (m.cmd === 'copyContext') {
+      const file = findSessionFile(m.id);
+      const row = (this.lastState?.sessions || []).find((s) => s.id === m.id);
+      await vscode.env.clipboard.writeText(buildContextBlock({
+        title: row ? row.title : '', prompts: file ? readSessionPrompts(file) : [], query: m.query
+      }));
+      this.post({ type: 'copied', id: String(m.id || '') });
+      return;
+    }
+    if (m.cmd === 'projectChanges') {
+      const cwd = workspaceCwd();
+      const root = cwd ? gitRootOf(cwd) : '';
+      this.post({ type: 'changes', ...(root ? recentCommits(root, {}) : { unavailable: true, commits: [] }) });
+      return;
+    }
+    if (m.cmd === 'memoryEnabled') { setMemoryEnabled(HOME_DIR, m.enabled === true); return this.push(false); }
+    if (m.cmd === 'memoryClear') { clearMemory(HOME_DIR); return this.push(false); }
+    if (m.cmd === 'memorySave') {
+      const prev = loadMemory(HOME_DIR);
+      saveMemory(HOME_DIR, {
+        strength: { text: m.strength }, watch: { text: m.watch }, habit: { text: m.habit }
+      }, { month: (prev && prev.month) || '' });
+      return this.push(false);
+    }
     if (m.cmd === 'dropChain') { dropChain(); return this.push(false); }
     if (m.cmd === 'newSession') return newSession();
     if (m.cmd === 'localScan') return this.scanLocal();
@@ -1037,6 +1105,8 @@ class Panel {
       })),
       archivedReportCount: history.filter((r) => r.archived).length,
       planSources: SOURCES.filter((s) => s.plan).map((s) => s.id),
+      antigravityLive: this.antigravityLive || null,
+      memory: { enabled: isMemoryEnabled(HOME_DIR), memory: loadMemory(HOME_DIR) },
       ...planState()
     };
   }
@@ -1085,6 +1155,65 @@ class Panel {
     }
   }
 
+  // Antigravity quota polling. Independent of push(): it posts only live data,
+  // only over a full state the webview already holds, and backs off while no
+  // server answers. Never blocks the sidebar.
+  ensureAntigravityPoll() {
+    if (this.antigravityTimer) return;
+    const tick = async () => {
+      this.antigravityTimer = null;
+      try { await this.refreshAntigravity(); } catch (e) { log(`antigravity quota: ${e && e.message}`); }
+      if (!this.view) return;
+      const ok = this.antigravityLive && this.antigravityLive.state === 'ok';
+      const delay = ok ? ANTIGRAVITY_POLL_MS
+        : Math.min(ANTIGRAVITY_POLL_MS * 2 ** Math.min(this.antigravityMisses || 0, 3), ANTIGRAVITY_MAX_BACKOFF_MS);
+      this.antigravityTimer = setTimeout(tick, delay);
+      if (this.antigravityTimer.unref) this.antigravityTimer.unref();
+    };
+    void tick();
+  }
+
+  stopAntigravityPoll() {
+    if (this.antigravityTimer) { clearTimeout(this.antigravityTimer); this.antigravityTimer = null; }
+  }
+
+  async refreshAntigravity() {
+    if (!antigravityQuotaEnabled()) {
+      this.antigravityLive = null;
+      return;
+    }
+    const res = await pollQuota();
+    if (!res || res.state !== 'ok') {
+      this.antigravityMisses = (this.antigravityMisses || 0) + 1;
+      this.antigravityLive = { state: (res && res.state) || 'error' };
+    } else {
+      this.antigravityMisses = 0;
+      const gauges = poolGauges(res.pools, res.models);
+      let history = {};
+      try {
+        history = appendHistory(loadHistory(HOME_DIR), gauges);
+        fs.mkdirSync(HOME_DIR, { recursive: true });
+        writeFileAtomic(path.join(HOME_DIR, 'antigravity-history.json'), JSON.stringify(history));
+      } catch (e) { log(`antigravity history: ${e && e.message}`); }
+      const cutoff = Date.now() - 24 * 3600 * 1000;
+      const recent = {};
+      for (const [id, points] of Object.entries(history)) {
+        // 24h at one point per 5 minutes is 288 points; 500 leaves headroom for missed polls and backoff.
+        const kept = (Array.isArray(points) ? points : []).filter((p) => p && p.t >= cutoff).slice(-500);
+        if (kept.length) recent[id] = kept;
+      }
+      let caches = { app: '', brain: 0, conversations: 0 };
+      try { caches = cacheSizes(); } catch (e) { log(`antigravity cache: ${e && e.message}`); }
+      this.antigravityLive = {
+        state: 'ok', pools: gauges, credits: res.credits, planTier: res.planTier,
+        history: recent, caches
+      };
+    }
+    const hadState = !!this.lastState;
+    this.lastState = { ...(this.lastState || {}), antigravityLive: this.antigravityLive };
+    if (hadState) this.post({ type: 'state', d: this.lastState });
+  }
+
   async push(force) {
     const request = ++this.stateRequest;
     // Post at once from local data so a slow network cannot stall Connect or the toggles. Cached routes
@@ -1113,9 +1242,11 @@ class Panel {
       const month = dateRange ? dateRange.to.slice(0, 7) : monthKey();
       const key = reportScanKey(dateRange);
       const maxAge = force ? 0 : SCAN_MAX_AGE_MS;
-      const [scan, monthScan, su] = await Promise.all([
+      const [scan, monthScan, digestScan, todayScan, su] = await Promise.all([
         getScan('days', maxAge),
         getScan(key, maxAge, { month, dateRange }),
+        getScan('digest', maxAge, { days: DIGEST_DAYS }).catch(() => null),
+        getScan('digestToday', maxAge, { days: 1 }).catch(() => null),
         getScan('sessionUsage', maxAge, {
           sessionUsage: true,
           homeDir: HOME_DIR,
@@ -1124,11 +1255,32 @@ class Panel {
           calibrations: this.cloudState?.calibrations || {}
         }).catch(() => null)
       ]);
-      scanned = [scan, monthScan, su];
+      scanned = [scan, monthScan, digestScan, todayScan, su];
       if (request !== this.stateRequest) return;
+      base.antigravityLive = this.antigravityLive || null;
       if (su && (su.sessionUsage || su.planUsage)) {
+        for (const row of Object.values(su.sessionUsage || {})) {
+          const models = {};
+          const totals = { input: 0, output: 0, cacheRead: 0, cacheCreate: 0 };
+          for (const m of row.models || []) {
+            models[m.model] = (models[m.model] || 0) + (m.input || 0) + (m.output || 0) + (m.cacheRead || 0) + (m.cacheCreate || 0);
+            totals.input += m.input || 0;
+            totals.output += m.output || 0;
+            totals.cacheRead += m.cacheRead || 0;
+            totals.cacheCreate += m.cacheCreate || 0;
+          }
+          const v = estimateValue(models, totals);
+          row.usd = v.coverage >= 0.5 && v.value > 0 ? +v.value.toFixed(2) : null;
+        }
         base.sessionUsage = su.sessionUsage;
         base.planUsage = su.planUsage;
+        const codex = (su.planUsage?.providers || []).find((p) => p.provider === 'codex');
+        if (codex?.current) {
+          base.codexLive = {
+            fiveHour: { pct: codex.current.endPct, resetsAt: codex.current.resetsAt },
+            sevenDay: codex.week ? { pct: codex.week.endPct, resetsAt: codex.week.resetsAt } : null
+          };
+        }
       }
       if (this.lastMonthScan !== monthScan || this.lastMonthScanKey !== key) this.estimateRevision += 1;
       this.lastMonthScan = monthScan;
@@ -1150,6 +1302,53 @@ class Panel {
         openProject: cwd ? projectNameOf(cwd) : null
       };
       base.metrics = buildMetricsData({ ...metrics, projects: scan.projects });
+      const digestLabels = Object.fromEntries(SOURCES.map((s) => [s.id, s.label]));
+      const weekRange = lastDaysRange(DIGEST_DAYS);
+      const weekDays = dayList(weekRange.from, weekRange.to);
+      if (digestScan) {
+        base.digest = buildDigest(digestScan, { days: weekDays, labels: digestLabels });
+      }
+      // Card datasets per range tab and per source tab. Month reuses the 30-day
+      // scan; Project slices the 7-day scan to the open project when it has
+      // activity. Per-source entries carry no source split of their own.
+      const digests = { all: {} };
+      const day = lastDaysRange(1);
+      const todayDays = dayList(day.from, day.to);
+      const monthDays = dayList(from, to);
+      const sliceOpen = (list, open) => (open ? (list || []).filter((p) => p.name === open) : []);
+      if (todayScan) digests.all.today = buildDigest(todayScan, { days: todayDays, labels: digestLabels });
+      if (digestScan) {
+        digests.all.week = base.digest;
+        const open = cwd ? projectNameOf(cwd) : '';
+        const sliced = sliceOpen(digestScan.projects, open);
+        if (sliced.length) {
+          const sources = {};
+          for (const [id, list] of Object.entries(digestScan.sources || {})) {
+            const s = sliceOpen(list, open);
+            if (s.length) sources[id] = s;
+          }
+          digests.all.project = { ...buildDigest({ projects: sliced, sources }, { days: weekDays, labels: digestLabels }), project: open };
+        }
+      }
+      if (scan) digests.all.month = buildDigest(scan, { days: monthDays, labels: digestLabels });
+      const present = new Set();
+      for (const s of [digestScan, todayScan, scan]) for (const id of Object.keys((s && s.sources) || {})) present.add(id);
+      for (const id of present) {
+        const entry = {};
+        const t = ((todayScan && todayScan.sources) || {})[id] || [];
+        const w = ((digestScan && digestScan.sources) || {})[id] || [];
+        const m = ((scan && scan.sources) || {})[id] || [];
+        if (t.length) entry.today = buildDigest({ projects: t, sources: {} }, { days: todayDays, labels: digestLabels });
+        if (w.length) {
+          entry.week = buildDigest({ projects: w, sources: {} }, { days: weekDays, labels: digestLabels });
+          const open = cwd ? projectNameOf(cwd) : '';
+          const p = sliceOpen(w, open);
+          if (p.length) entry.project = { ...buildDigest({ projects: p, sources: {} }, { days: weekDays, labels: digestLabels }), project: open };
+        }
+        if (m.length) entry.month = buildDigest({ projects: m, sources: {} }, { days: monthDays, labels: digestLabels });
+        if (Object.keys(entry).length) digests[id] = entry;
+      }
+      if (Object.keys(digests.all).length) base.digests = digests;
       const plan = new Set(SOURCES.filter((s) => s.plan).map((s) => s.id));
       base.metricSources = Object.entries(scan.sources || {}).map(([id, projects]) => ({
         id, label: labelOf(id), plan: plan.has(id),
@@ -1171,11 +1370,14 @@ class Panel {
     this.lastScan = {
       monthLabel: base.monthLabel,
       metrics: base.metrics,
+      digest: base.digest,
+      digests: base.digests,
       metricSources: base.metricSources,
       defaultSource: base.defaultSource,
       reportProjects: base.reportProjects,
       ...(base.sessionUsage !== undefined ? { sessionUsage: base.sessionUsage } : {}),
-      ...(base.planUsage !== undefined ? { planUsage: base.planUsage } : {})
+      ...(base.planUsage !== undefined ? { planUsage: base.planUsage } : {}),
+      ...(base.codexLive !== undefined ? { codexLive: base.codexLive } : {})
     };
     // Scans are reused for two minutes, so most pushes bring nothing new to save.
     if (scanned && base.metrics && !(this.savedScans && scanned.every((s, i) => s === this.savedScans[i]))) {
@@ -1515,6 +1717,7 @@ async function saveGeneratedReport(panel, data, result, runtime, metadata, evide
   const run = saveRun(HOME_DIR, data, reportsByProject(data.projects), renderDocument(data), new Date(), {
     metadata: { ...cleanMetadata, provider, ...(cloudProvider ? { cloudProvider, planLabel: planLabel || '' } : {}), model, effort, engine, thinking, context, actualUsage, ...runtime.metadata() }, evidence
   });
+  rememberAdvice(data);
   const partial = Boolean(data.failures?.length);
   runtime.stage('done', partial ? 'Partial report saved' : cleanMetadata.pendingOverview ? 'Project drafts saved' : 'Report ready', { month: data.month, run, partial, usage });
   if (partial) vscode.window.showWarningMessage('Report saved, though some projects could not be included.');
@@ -1955,6 +2158,7 @@ async function deepReport(panel, month, parentRun, record, options = {}) {
         model: model.model, effort, finalizerModel: finalModel.model, pendingOverview: false, deepPlan: plan, actualUsage, ...runtime.metadata() },
       evidence: record.evidence
     });
+    rememberAdvice(revised);
     const partial = Boolean(revised.reviewFailures.length || revised.failures?.length);
     runtime.stage('done', partial ? 'Partial Deep report saved' : 'Deep report ready', { month, run: saved, partial, usage });
     void panel.push(false);

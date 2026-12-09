@@ -966,3 +966,165 @@ test('the Report tab folds Model by default and opens it on click, remembering t
   assert.match(s.app.innerHTML, /aria-label="Run on"/);
   assert.equal(s.saved.closed['r-model'], false);
 });
+
+const sessState = {
+  ...state,
+  openProject: 'Alpha',
+  sessions: [
+    { id: 's1', title: 'Fix the login form', cwd: '/w/alpha', project: 'Alpha', active: false, status: '', age: '2h', group: 'Today' },
+    { id: 's2', title: 'Beta deploy notes', cwd: '/w/beta', project: 'Beta', active: false, status: '', age: '1d', group: 'Yesterday' }
+  ]
+};
+
+test('sessions tab has a filter box, timeline buttons, and a changes section', () => {
+  const s = boot();
+  s.msg({ type: 'state', d: sessState });
+  assert.match(s.app.innerHTML, /id="session-search"/);
+  assert.match(s.app.innerHTML, /data-timeline="s1">Timeline</);
+  assert.match(s.app.innerHTML, /Changes/);
+  s.click({ fold: 's-changes' });
+  assert.match(s.app.innerHTML, /data-act="changes">Load recent commits</);
+  assert.match(s.app.innerHTML, /data-search="fix the login form alpha"/);
+});
+
+test('typing in the filter keeps the query across redraws and posts prompt searches', () => {
+  const s = boot();
+  s.msg({ type: 'state', d: sessState });
+  s.input('session-search', 'login');
+  s.click({ act: 'searchPrompts' });
+  assert.ok(s.sent.some((m) => m.cmd === 'searchPrompts' && m.query === 'login'));
+  s.msg({ type: 'state', d: { ...sessState } });
+  assert.match(s.app.innerHTML, /id="session-search"[^>]*value="login"/);
+});
+
+test('prompt matches render with an opener per session', () => {
+  const s = boot();
+  s.msg({ type: 'state', d: sessState });
+  s.msg({ type: 'searchResults', query: 'login', hits: [
+    { project: 'Alpha', session: 's1', at: '2026-12-07T10:00:00Z', excerpt: 'fix the login form' },
+    { project: 'Beta', session: '', at: '', excerpt: 'login copy tweaks' }
+  ] });
+  assert.match(s.app.innerHTML, /Prompt matches/);
+  assert.match(s.app.innerHTML, /fix the login form/);
+  assert.match(s.app.innerHTML, /data-timeline="s1">Open</);
+  s.msg({ type: 'searchResults', query: 'zzz', hits: [] });
+  assert.match(s.app.innerHTML, /No prompt matches/);
+});
+
+test('timeline shows prompts with copy and close actions', () => {
+  const s = boot();
+  s.msg({ type: 'state', d: sessState });
+  s.click({ timeline: 's1' });
+  assert.deepStrictEqual(s.sent.at(-1), { cmd: 'sessionTimeline', id: 's1' });
+  s.msg({ type: 'timeline', id: 's1', title: 'Fix the login form', prompts: [
+    { at: '2026-12-07T10:00:00.000Z', text: 'add the form' },
+    { at: '2026-12-07T11:00:00.000Z', text: 'fix validation' }
+  ] });
+  assert.match(s.app.innerHTML, /Timeline/);
+  assert.match(s.app.innerHTML, /add the form/);
+  assert.match(s.app.innerHTML, /data-act="copyCtx"/);
+  s.click({ act: 'copyCtx' });
+  assert.ok(s.sent.some((m) => m.cmd === 'copyContext' && m.id === 's1'));
+  s.msg({ type: 'copied', id: 's1' });
+  assert.match(s.app.innerHTML, /Copied to the clipboard/);
+  s.click({ act: 'closeTimeline' });
+  assert.doesNotMatch(s.app.innerHTML, /add the form/);
+});
+
+test('changes load recent commits or explain an empty history', () => {
+  const s = boot({ closed: { 's-changes': false } });
+  s.msg({ type: 'state', d: sessState });
+  s.click({ act: 'changes' });
+  assert.deepStrictEqual(s.sent.at(-1), { cmd: 'projectChanges' });
+  s.msg({ type: 'changes', commits: [{ commit: 'a1b2c3d4e5', at: '2026-12-07T10:00:00Z', subject: 'ship the form' }] });
+  assert.match(s.app.innerHTML, /ship the form/);
+  s.msg({ type: 'changes', commits: [], unavailable: true });
+  assert.match(s.app.innerHTML, /No Git history/);
+});
+
+test('digest card renders on Metrics All with switchable range tabs', () => {
+  const s = boot();
+  const days = ['2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06', '2026-12-07', '2026-12-08'];
+  const week = {
+    days, sessions: 6, prompts: 40, turns: 50, messages: 90,
+    tokens: { input: 1, output: 2, cacheRead: 3, cacheCreate: 4, total: 10 },
+    edits: 7, activeDays: 4, spanHours: 12,
+    daily: days.map((day) => ({ day, tokens: 1, prompts: 1, turns: 1 })),
+    hours: new Array(24).fill(0),
+    models: [{ model: 'sonnet-4-5', tokens: 10 }],
+    apiValue: { value: 1.5, coverage: 1 },
+    bySource: [{ id: 'claude', label: 'Claude', tokens: 10, sessions: 6 }],
+    projects: [{ name: 'Alpha', tokens: 10, sessions: 6, prompts: 40 }]
+  };
+  const month = { ...week, days: days.concat(['2026-12-09']) };
+  s.msg({ type: 'state', d: { ...state, digests: { all: { week, month } } } });
+  s.click({ tab: 'metrics' });
+  assert.match(s.app.innerHTML, /My last 7 days of AI coding/);
+  assert.match(s.app.innerHTML, /Time spent/);
+  assert.match(s.app.innerHTML, /sonnet-4-5/);
+  assert.match(s.app.innerHTML, /Claude 100%/);
+  s.click({ drange: 'month' });
+  assert.match(s.app.innerHTML, /My last 30 days of AI coding/);
+  assert.match(s.app.innerHTML, /data-drange="month" aria-selected="true"/);
+});
+
+test('digest card shows on All only, not on source tabs', () => {
+  const s = boot();
+  const days = ['2026-12-08'];
+  const week = {
+    days, sessions: 1, prompts: 2, turns: 3, messages: 5,
+    tokens: { input: 1, output: 1, cacheRead: 1, cacheCreate: 1, total: 4 },
+    edits: 0, activeDays: 1, spanHours: 1,
+    daily: [{ day: '2026-12-08', tokens: 4, prompts: 2, turns: 3 }],
+    hours: new Array(24).fill(0), models: [], apiValue: { value: 0, coverage: 0 },
+    bySource: [], projects: [{ name: 'Alpha', tokens: 4, sessions: 1, prompts: 2 }]
+  };
+  const claudeWeek = { ...week, sessions: 41 };
+  s.msg({ type: 'state', d: { ...state, digests: { all: { week }, claude: { week: claudeWeek } }, metricSources: [{ id: 'claude', label: 'Claude', plan: true, metrics: state.metrics }] } });
+  s.click({ tab: 'metrics' });
+  assert.match(s.app.innerHTML, /My last 7 days of AI coding/);
+  s.click({ source: 'claude' });
+  assert.doesNotMatch(s.app.innerHTML, /My last 7 days of AI coding/);
+  assert.match(s.app.innerHTML, /data-source="claude" aria-pressed="true"/);
+});
+
+test('main tabs render above the source submenu', () => {
+  const s = boot();
+  s.msg({ type: 'state', d: { ...state, metricSources: [{ id: 'claude', label: 'Claude', plan: true, metrics: state.metrics }] } });
+  s.click({ tab: 'metrics' });
+  const html = s.app.innerHTML;
+  assert.ok(html.indexOf('class="tabs"') < html.indexOf('metric-sources'));
+});
+
+test('memory card toggles, edits, and clears the stored coaching', () => {
+  const s = boot();
+  const memory = { strength: { text: 'clear steps' }, watch: { text: 'no verify' }, habit: { text: 'ask tests' }, month: '2026-12', updatedAt: '' };
+  s.msg({ type: 'state', d: { ...state, memory: { enabled: true, memory } } });
+  s.click({ tab: 'report' });
+  assert.match(s.app.innerHTML, /Prompting memory/);
+  assert.match(s.app.innerHTML, /clear steps/);
+  s.click({ act: 'memoryToggle' });
+  assert.ok(s.sent.some((m) => m.cmd === 'memoryEnabled' && m.enabled === false));
+  s.click({ act: 'memoryEdit' });
+  assert.match(s.app.innerHTML, /id="mem-strength"/);
+  s.document.getElementById('mem-strength').value = 'new strength';
+  s.document.getElementById('mem-watch').value = 'new watch';
+  s.document.getElementById('mem-habit').value = 'new habit';
+  s.click({ act: 'memorySave' });
+  const save = s.sent.filter((m) => m.cmd === 'memorySave').at(-1);
+  assert.strictEqual(save.strength, 'new strength');
+  s.click({ act: 'memoryClear' });
+  assert.ok(s.sent.some((m) => m.cmd === 'memoryClear'));
+});
+
+test('antigravity tab shows live gauges above the activity sections', () => {
+  const s = boot();
+  const live = { state: 'ok', pools: [{ id: 'gemini', label: 'Gemini', usedPct: 20, resetsAtMs: null, weekly: null, fromWeekly: false }], history: {}, credits: null, caches: null };
+  s.msg({ type: 'state', d: { ...state, antigravityLive: live, metricSources: [{ id: 'antigravity', label: 'Antigravity', plan: false, metrics }] } });
+  s.click({ tab: 'metrics' });
+  s.click({ source: 'antigravity' });
+  assert.match(s.app.innerHTML, /Live quota/);
+  assert.match(s.app.innerHTML, /Unofficial/);
+  s.msg({ type: 'state', d: { ...state, antigravityLive: { state: 'not-found' }, metricSources: [{ id: 'antigravity', label: 'Antigravity', plan: false, metrics }] } });
+  assert.match(s.app.innerHTML, /not found/);
+});

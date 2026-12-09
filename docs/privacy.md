@@ -20,6 +20,9 @@ Claude Report is built to work on your computer. This page lists exactly what it
 | Local Claude Code and Codex token usage and quota history | Matches token totals with recent changes in quota utilization for the report impact estimate. The calculation uses token counts, models, timestamps and quota readings |
 | `nvidia-smi` output | GPU name and memory, to estimate local model limits |
 | `localhost:1234` and `localhost:11434` | Only when you choose Local: the model list from LM Studio or Ollama |
+| The process list (`ps`, or PowerShell on Windows) and `~/.gemini/<app>/daemon/hub_*.json` | Only to find Antigravity's local language server: the command line is redacted before any log, and the CSRF token is kept in memory, never written, logged, or posted |
+| POST to `127.0.0.1` on the language server's own port | Current Antigravity quota pools, credits, and plan tier. Localhost only, HTTPS first with HTTP fallback. Off via `claudeReport.antigravityQuota.enabled` |
+| `~/.gemini/antigravity/{brain,conversations}/` (then `antigravity-ide`, then `antigravity-cli`) | Directory sizes only, for the cache line. Symlinks are not followed. Nothing is changed or deleted |
 
 Report evidence comes from prompts, activity counts, Git commit metadata and time you supply.
 During a report scan, the extension also samples preceding assistant replies from Claude Code, Codex and Cursor. It strips code fences, diff lines and long paths, applies the same secret redaction, discards environment leaks and clips the reply. Those excerpts may go through the selected model hook and be saved locally in `report-evidence.json` for enhancement and project-level Ask. Report data, HTML and PDF carry paraphrased interaction findings.
@@ -29,6 +32,7 @@ During a report scan, the extension also samples preceding assistant replies fro
 Claude Report keeps its working files under `~/.claude-report/`.
 
 - `live/`, `windows.json`, `usage-history.json`: model, context, plan usage and working folder from the status line and/or the plan-usage poll. The trend history stores timestamps, plan percentages and reset times for up to eight days. No prompts.
+- `antigravity-history.json`: at most one used-percentage reading per quota pool every 5 minutes, kept for eight days. No prompts, no account email, no tokens.
 - `%TEMP%/claude_oauth_usage.json` (or `$TMPDIR`): last plan-usage payload shared with other local status tools. Only the five-hour and weekly utilization (and reset times) are written.
 - `scan-cache.json`: the last Metrics and project list, so the sidebar shows them at once after a restart while a new scan runs. Project names, folders, counts and token totals; no prompts. Ignored once it is two days old.
 - `config.json`: your previous status line command, kept so it can be restored.
