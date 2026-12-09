@@ -34,17 +34,18 @@ test('redactCli hides the token everywhere it could be logged', () => {
 });
 
 test('hubCandidates prefers the matching port file, else the newest hub file', () => {
+  const path = require('path');
+  const root = path.join('g', 'antigravity');
+  const daemon = path.join(root, 'daemon');
   const deps = {
-    readdir: (d) => d === '/g/antigravity/daemon' ? ['hub_1111.json', 'hub_2222.json', 'notes.txt'] : [],
+    readdir: (d) => d === daemon ? ['hub_1111.json', 'hub_2222.json', 'notes.txt'] : [],
     statMtimeMs: (f) => f.endsWith('hub_2222.json') ? 200 : 100,
   };
-  assert.deepStrictEqual(hubCandidates('/g/antigravity', 2222, deps),
-    ['/g/antigravity/daemon/hub_2222.json', '/g/antigravity/daemon/hub_1111.json']);
-  assert.deepStrictEqual(hubCandidates('/g/antigravity', 9999, deps),
-    ['/g/antigravity/daemon/hub_2222.json', '/g/antigravity/daemon/hub_1111.json']);
-  assert.deepStrictEqual(hubCandidates('/g/antigravity', 9999, { readdir: () => { throw new Error('no'); } }), []);
-  assert.deepStrictEqual(hubCandidates('/g/antigravity', 0, deps),
-    ['/g/antigravity/daemon/hub_2222.json', '/g/antigravity/daemon/hub_1111.json']);
+  const both = [path.join(daemon, 'hub_2222.json'), path.join(daemon, 'hub_1111.json')];
+  assert.deepStrictEqual(hubCandidates(root, 2222, deps), both);
+  assert.deepStrictEqual(hubCandidates(root, 9999, deps), both);
+  assert.deepStrictEqual(hubCandidates(root, 9999, { readdir: () => { throw new Error('no'); } }), []);
+  assert.deepStrictEqual(hubCandidates(root, 0, deps), both);
 });
 
 test('parseHubFile reads csrfToken and rejects junk', () => {
@@ -190,9 +191,10 @@ test('dirSize totals files without following symlinks', () => {
 test('findServer skips same-named servers without the marker', async () => {
   const ps = [
     '15463 1 /x/language_server_macos_arm --extension_server_port 52841 --codeium_dir .codeium/windsurf',
-    '18561 1 /x/language_server --app_data_dir antigravity'
+    '18561 1 /x/language_server --app_data_dir antigravity --csrf_token t --extension_server_port 52842'
   ].join('\n');
-  const s = await findServer({ exec: () => ps, platform: 'darwin' });
+  // No hub lookup: the result must not depend on an Antigravity running on this machine.
+  const s = await findServer({ exec: () => ps, platform: 'darwin', readHub: () => [] });
   assert.strictEqual(s && s.pid, 18561);
   assert.strictEqual(s && s.appDataDir, 'antigravity');
 });
