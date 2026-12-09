@@ -434,7 +434,7 @@ html, body { margin: 0; padding: 0; font-family: var(--vscode-font-family); font
     var metrics = source ? source.metrics : d.metrics;
     var plan = planTab && metrics.showUsageTrend !== false;
     var digests = d.digests || (d.digest ? { all: { week: d.digest } } : null);
-    var cardSet = digests && selected === 'all' ? (digests.all || digests) : null;
+    var cardSet = digests ? (digests.all ? digests[selected] || null : (selected === 'all' ? digests : null)) : null;
     var digest = cardSet ? window.ClaudeReportMetrics.renderDigest(cardSet, { more: S.more, range: S.drange, history: d.planHistory || metrics.history }) : '';
     var codex = selected === 'codex' && d.codexLive ? window.ClaudeReportMetrics.renderCodexGauges({ live: d.codexLive, planUsage: d.planUsage, sessions: d.sessions, sessionUsage: d.sessionUsage }) : '';
     var agy = selected === 'antigravity' && d.antigravityLive ? window.ClaudeReportMetrics.renderAntigravityGauges(d.antigravityLive, Date.now()) : '';

@@ -1068,7 +1068,7 @@ test('digest card renders on Metrics All with switchable range tabs', () => {
   assert.match(s.app.innerHTML, /data-drange="month" aria-selected="true"/);
 });
 
-test('digest card shows on All only, not on source tabs', () => {
+test('digest card shows on every tab with that tab\'s own data', () => {
   const s = boot();
   const days = ['2026-12-08'];
   const week = {
@@ -1080,12 +1080,21 @@ test('digest card shows on All only, not on source tabs', () => {
     bySource: [], projects: [{ name: 'Alpha', tokens: 4, sessions: 1, prompts: 2 }]
   };
   const claudeWeek = { ...week, sessions: 41 };
-  s.msg({ type: 'state', d: { ...state, digests: { all: { week }, claude: { week: claudeWeek } }, metricSources: [{ id: 'claude', label: 'Claude', plan: true, metrics: state.metrics }] } });
+  s.msg({ type: 'state', d: { ...state, digests: { all: { week }, claude: { week: claudeWeek } }, metricSources: [
+    { id: 'claude', label: 'Claude', plan: true, metrics: state.metrics },
+    { id: 'cursor', label: 'Cursor', metrics: state.metrics }
+  ] } });
   s.click({ tab: 'metrics' });
+  s.click({ source: 'all' });
   assert.match(s.app.innerHTML, /My last 7 days of AI coding/);
+  assert.doesNotMatch(s.app.innerHTML, />41</);
   s.click({ source: 'claude' });
-  assert.doesNotMatch(s.app.innerHTML, /My last 7 days of AI coding/);
+  assert.match(s.app.innerHTML, /My last 7 days of AI coding/);
+  assert.match(s.app.innerHTML, />41</);
   assert.match(s.app.innerHTML, /data-source="claude" aria-pressed="true"/);
+  // A tab with no digest of its own shows no card rather than All's numbers.
+  s.click({ source: 'cursor' });
+  assert.doesNotMatch(s.app.innerHTML, /My last 7 days of AI coding/);
 });
 
 test('main tabs render above the source submenu', () => {
