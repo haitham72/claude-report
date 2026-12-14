@@ -76,10 +76,15 @@ function buildDigest(scan, { days = [], labels = {} } = {}) {
   const total = totalOf(tokens);
 
   const daySet = new Set(days);
-  const perDay = new Map(days.map((d) => [d, { day: d, tokens: 0, prompts: 0, turns: 0 }]));
+  const perDay = new Map(days.map((d) => [d, { day: d, tokens: 0, prompts: 0, turns: 0, models: {} }]));
   for (const p of projects) {
     for (const [day, n] of Object.entries(p.daily || {})) {
       if (daySet.has(day)) perDay.get(day).tokens += n || 0;
+    }
+    // Per-day model split for the stacked day bars; tokens no model claims go to the '' (unknown) bucket below.
+    for (const [day, row] of Object.entries(p.dailyModels || {})) {
+      if (!daySet.has(day)) continue;
+      for (const [model, n] of Object.entries(row || {})) perDay.get(day).models[model] = (perDay.get(day).models[model] || 0) + (n || 0);
     }
     for (const [day, n] of Object.entries(p.dailyTurns || {})) {
       if (daySet.has(day)) perDay.get(day).turns += n || 0;
@@ -94,6 +99,10 @@ function buildDigest(scan, { days = [], labels = {} } = {}) {
     }
   }
   const daily = [...perDay.values()];
+  for (const row of daily) {
+    const known = Object.values(row.models).reduce((a, n) => a + n, 0);
+    if (row.tokens > known) row.models[''] = row.tokens - known;
+  }
   const activeDays = daily.filter((d) => d.tokens > 0 || d.turns > 0 || d.prompts > 0);
   const heaviest = activeDays.reduce((best, d) => (!best || d.tokens > best.tokens ? d : best), null);
 
@@ -111,11 +120,12 @@ function buildDigest(scan, { days = [], labels = {} } = {}) {
   // Hourly prompt histogram for the Today card, session spans for time spent,
   // and top models for chips and API-price valuation.
   const hours = new Array(24).fill(0);
-  let spanHours = 0;
+  let spanHours = 0, spanSeen = false;
   const modelTokens = {};
   for (const p of projects) {
     (p.hours || []).forEach((n, i) => { if (i < 24) hours[i] += n || 0; });
-    spanHours += p.sessionSpanHours || 0;
+    // Time spent is measured only from Claude session spans. null means no project carried one (Codex-only ranges, old scans).
+    if (Number.isFinite(p.sessionSpanHours)) { spanHours += p.sessionSpanHours; spanSeen = true; }
     for (const [model, n] of Object.entries(p.models || {})) modelTokens[model] = (modelTokens[model] || 0) + (n || 0);
   }
   const modelSource = dominantSources((scan && scan.sources) || {});
@@ -139,7 +149,7 @@ function buildDigest(scan, { days = [], labels = {} } = {}) {
     bySource,
     projects: topProjects,
     hours,
-    spanHours: +spanHours.toFixed(1),
+    spanHours: spanSeen ? +spanHours.toFixed(1) : null,
     models,
     apiValue
   };

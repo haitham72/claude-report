@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { projectNameOf, projectId, gitRootOf, dayKey, redact, cleanTitle, isEnvLeak, deepPrompt, stripDeepContext } = require('./scan');
-const { mergeProjects, emptyProject } = require('./codex-activity');
+const { mergeProjects, emptyProject, addNested } = require('./codex-activity');
 const { querySqlite, sqliteAvailable } = require('./sqlite-read');
 const { cleanAgent, pairReply } = require('./exchanges');
 
@@ -133,7 +133,7 @@ function scanCursor(from, to, file = defaultFile(), options = {}) {
           project.totalTokens += tokens;
           add(project.daily, day, tokens);
           add(project.dailyTurns, day, 1);
-          if (model) add(project.models, model, tokens);
+          if (model) { add(project.models, model, tokens); addNested(project.dailyModels, day, model, tokens); }
           add(project.entrypoints, 'cursor', tokens);
           active = true;
         }

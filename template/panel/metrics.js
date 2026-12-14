@@ -398,9 +398,31 @@
   }
 
   var DRANGES = [['today', 'Today'], ['week', '7 days'], ['month', '30 days'], ['project', 'Project']];
-  var DSOURCE_COLORS = { claude: 'var(--c0)', codex: 'var(--c1)', antigravity: 'var(--c4)', cursor: 'var(--c2)' };
-
-  var DSOURCE_LABELS = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', cursor: 'Cursor' };
+  // Palette by company. The hex values live in metrics.css (--v-<id>, dark and light): change a colour there.
+  // Model chips take the colour of the company that made the model; the share bar takes the company behind each tool.
+  // VENDORS is matched case-insensitively on the model name and the first match wins; cursor goes first so
+  // its own models are not caught by a broader rule. Unmatched names (qwen, mistral, local models...) stay
+  // neutral grey until a row is added here.
+  var VENDORS = [
+    ['cursor', 'Cursor', /^(cursor|composer)/i],
+    ['anthropic', 'Anthropic', /^claude|(^|[-_\/ ])(opus|sonnet|haiku)([-_. ]|$)/i],
+    ['openai', 'OpenAI', /^(gpt|codex|o[1-9](-|$))/i],
+    ['google', 'Google', /^gemini/i],
+    ['meta', 'Meta', /^(muse|llama)/i],
+    ['deepseek', 'DeepSeek', /^deepseek/i],
+    ['xai', 'xAI', /^grok/i]
+  ];
+  var VENDOR_NAMES = {};
+  VENDORS.forEach(function (v) { VENDOR_NAMES[v[0]] = v[1]; });
+  var TOOL_VENDOR = { claude: 'anthropic', codex: 'openai', antigravity: 'google', cursor: 'cursor' };
+  var DSOURCE_LABELS = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', cursor: 'Cursor' };
+  function vendorOf(model) {
+    var name = String(model == null ? '' : model).trim();
+    for (var i = 0; i < VENDORS.length; i++) if (VENDORS[i][2].test(name)) return VENDORS[i];
+    return null;
+  }
+  function vendorColor(id) { return id ? 'var(--v-' + id + ')' : 'var(--mute2)'; }
+  function toolColor(source) { return vendorColor(TOOL_VENDOR[source]); }
 
   function money(v) {
     v = num(v);
@@ -440,6 +462,47 @@
   // prompts plus replies; edits are Claude file writes; time is Claude session
   // spans; dollars are a rough API list-price value, shown only when at least
   // half the tokens map to known models.
+  // Time spent: hours when measured, "<1h" under an hour, and a dash (never "0h") when no source measures it.
+  function spanKnown(v) { return v != null && isFinite(Number(v)) && Number(v) > 0; }
+  function spanText(v) {
+    if (!spanKnown(v)) return '—';
+    return Number(v) < 1 ? '<1h' : Math.round(Number(v)) + 'h';
+  }
+
+  // Per-day company stacks from daily[i].models ({ model: tokens }, '' = no model known). Returns
+  // { days: [ { html, list } | null ] }; list is largest first for the tooltip, html is bottom-up in range order.
+  function dayStacks(daily) {
+    var rows = (daily || []).map(function (d) {
+      var m = d && d.models;
+      if (!m || typeof m !== 'object') return null;
+      var by = {};
+      Object.keys(m).forEach(function (model) {
+        var v = model ? vendorOf(model) : null, id = v ? v[0] : 'unknown';
+        by[id] = (by[id] || 0) + num(m[model]);
+      });
+      return by;
+    });
+    var totals = {};
+    rows.forEach(function (by) { if (by) Object.keys(by).forEach(function (id) { totals[id] = (totals[id] || 0) + by[id]; }); });
+    var order = Object.keys(totals).sort(function (a, b) { return totals[b] - totals[a] || (a < b ? -1 : 1); });
+    return {
+      order: order,
+      days: rows.map(function (by) {
+        if (!by) return null;
+        var ids = order.filter(function (id) { return by[id] > 0; });
+        if (!ids.length) return null;
+        return {
+          html: ids.map(function (id) {
+            return '<b style="flex:' + by[id] + ';background:' + vendorColor(id === 'unknown' ? null : id) + '"></b>';
+          }).join(''),
+          list: ids.slice().sort(function (a, b) { return by[b] - by[a]; }).map(function (id) {
+            return { id: id, name: id === 'unknown' ? 'Other' : VENDOR_NAMES[id], tokens: by[id] };
+          })
+        };
+      })
+    };
+  }
+
   function renderDigest(digests, state) {
     digests = digests || {};
     var tabs = DRANGES.filter(function (r) { return digests[r[0]] && Array.isArray(digests[r[0]].daily); });
@@ -471,41 +534,45 @@
     h += '<div class="dchart"><div class="dchart-head"><span>' + (hourly ? 'Hour by hour · prompts' : tokenless ? 'Day by day · turns' : 'Day by day · tokens') + '</span><span>' +
       esc(hourly ? dayLabel(g.days[0] || '') : rangeText(g.days || [])) + '</span></div>' +
       (peakLabel ? '<div class="dchart-peak">' + esc(peakLabel) + '</div>' : '') + '<div class="dbars' + (vals.length > 10 ? ' thin' : '') + '">';
+    // Day bars are stacked by company (Anthropic, OpenAI...). Order is fixed for the whole range, the company with the
+    // most tokens at the bottom, so stacks compare across days. Days without a model split render as one plain bar.
+    var stacks = hourly || tokenless ? null : dayStacks(g.daily);
     h += vals.map(function (v, i) {
       var pct = peak ? Math.max(3, Math.round(v / peak * 100)) : 0;
       var tip = hourly ? ('0' + i).slice(-2) + ':00 · ' + v + ' prompts' : g.daily[i].day + ' · ' + kfmt(v) + (tokenless ? ' turns' : '');
+      var segs = stacks && stacks.days[i];
+      if (segs) tip = g.daily[i].day + segs.list.map(function (s) { return '\n' + s.name + ' · ' + kfmt(s.tokens); }).join('');
       var lbl = hourly ? '' : '<span>' + esc(weekdayOf(g.daily[i].day)) + '</span>';
       var reset = !hourly && resets[dayParts(g.daily[i].day)];
       if (reset) { resetCount++; tip += ' · weekly reset'; }
-      return '<div class="dbar' + (v === peak && peak ? ' peak' : '') + (reset ? ' reset' : '') + '" title="' + esc(tip) + '"><i style="height:' + pct + '%"></i>' + lbl + '</div>';
+      return '<div class="dbar' + (v === peak && peak ? ' peak' : '') + (reset ? ' reset' : '') + (segs ? ' stacked' : '') + '" title="' + esc(tip) + '"><i style="height:' + pct + '%">' + (segs ? segs.html : '') + '</i>' + lbl + '</div>';
     }).join('') + '</div>' + (resetCount ? '<div class="dchart-note">Dashed marks the weekly reset.</div>' : '') + '</div></div>';
     var tiles = [
       [kfmt(g.sessions), 'Sessions'], [kfmt(g.messages), 'Messages sent'], [kfmt(g.edits), 'File edits'],
       [g.activeDays + '/' + (g.days || []).length, 'Active days'],
-      [Math.round(num(g.spanHours)) + 'h', 'Time spent']
+      [spanText(g.spanHours), 'Time spent']
     ];
     h += '<div class="dtiles">' + tiles.map(function (x, i) {
-      var tip = i === 2 ? ' title="Claude file writes; other sources do not record tool calls"' : i === 4 ? ' title="Claude session spans, first to last activity"' : '';
+      var tip = i === 2 ? ' title="Claude file writes; other sources do not record tool calls"' : i === 4 ? ' title="' + (spanKnown(g.spanHours) ? 'Claude session spans, first to last activity' : 'Time is measured from Claude session spans only; this range has none') + '"' : '';
       return '<div class="dtile"' + tip + '><b>' + esc(x[0]) + '</b><span>' + x[1] + '</span></div>';
     }).join('') + '</div>';
     var models = Array.isArray(g.models) ? g.models : [];
     var modelTotal = models.reduce(function (n, m) { return n + num(m.tokens); }, 0);
     if (models.length && modelTotal > 0) {
       h += '<div class="dmodels"><span class="dk">Models</span>' + models.map(function (m) {
-        var col = DSOURCE_COLORS[m.source];
-        var who = col ? (DSOURCE_LABELS[m.source] || m.source) + ' · ' : '';
-        return '<span class="dchip' + (col ? ' tinted' : '') + '"' + (col ? ' style="--sc:' + col + '"' : '') + ' title="' + esc(who + kfmt(m.tokens) + ' tokens') + '">' +
-          (col ? '<i class="sdot"></i>' : '') + esc(m.model) + '</span>';
+        var v = vendorOf(m.model), col = vendorColor(v && v[0]);
+        var who = (v ? v[1] + ' · ' : '') + (DSOURCE_LABELS[m.source] ? 'via ' + DSOURCE_LABELS[m.source] + ' · ' : '');
+        return '<span class="dchip" style="--sc:' + col + '" title="' + esc(who + kfmt(m.tokens) + ' tokens') + '">' +
+          '<i class="sdot"></i>' + esc(m.model) + '</span>';
       }).join('') + '</div>';
     }
     var sources = (Array.isArray(g.bySource) ? g.bySource : []).filter(function (s) { return num(s.tokens) > 0; });
     var stotal = sources.reduce(function (n, s) { return n + num(s.tokens); }, 0);
     if (sources.length && stotal) {
       h += '<div class="dshare"><div class="dshare-bar" title="Share of tokens by tool" aria-label="Share of tokens by tool" role="img">' + sources.map(function (s) {
-        return '<span style="width:' + Math.max(2, num(s.tokens) / stotal * 100) + '%;background:' + (DSOURCE_COLORS[s.id] || 'var(--mute2)') + '"></span>';
+        return '<span style="width:' + Math.max(2, num(s.tokens) / stotal * 100) + '%;background:' + toolColor(s.id) + '"></span>';
       }).join('') + '</div><div class="dshare-labels">' + sources.map(function (s) {
-        var col = DSOURCE_COLORS[s.id];
-        return '<span' + (col ? ' style="--sc:' + col + '"' : '') + '><i class="sdot"></i>' + esc(s.label || s.id) + ' ' + Math.round(num(s.tokens) / stotal * 100) + '%</span>';
+        return '<span style="--sc:' + toolColor(s.id) + '"><i class="sdot"></i>' + esc(s.label || s.id) + ' ' + Math.round(num(s.tokens) / stotal * 100) + '%</span>';
       }).join('') + '</div></div>';
     }
     h += '<div class="dfoot"><span>Claude Report</span><span>Tracked locally in VS Code</span></div></div>';
@@ -805,5 +872,5 @@
     return h;
   }
 
-  window.ClaudeReportMetrics = { render: render, renderPlan: renderPlan, renderDigest: renderDigest, renderCodexGauges: renderCodexGauges, renderAntigravityGauges: renderAntigravityGauges, bind: bind, foldList: foldList };
+  window.ClaudeReportMetrics = { vendorOf: function (m) { var v = vendorOf(m); return v ? v[0] : null; }, render: render, renderPlan: renderPlan, renderDigest: renderDigest, renderCodexGauges: renderCodexGauges, renderAntigravityGauges: renderAntigravityGauges, bind: bind, foldList: foldList };
 })(window);

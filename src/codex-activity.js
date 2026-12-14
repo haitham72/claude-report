@@ -9,13 +9,16 @@ const { cleanAgent, pairReply } = require('./exchanges');
 function emptyProject(name) {
   return {
     name, totalTokens: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheCreate: 0, turns: 0 },
-    sessions: 0, repositories: [], promptCount: 0, titles: [], prompts: [], interruptions: [], daily: {}, dailyTurns: {}, tools: {}, models: {},
+    sessions: 0, repositories: [], promptCount: 0, titles: [], prompts: [], interruptions: [], daily: {}, dailyTurns: {}, dailyModels: {}, tools: {}, models: {},
     entrypoints: {}, hours: Array(24).fill(0), cache: { cold: 0, rebuilt: 0, afterIdle: 0, starts: 0 }
   };
 }
 
 const add = (target, key, count) => { target[key] = (target[key] || 0) + count; };
 const addCounts = (target, values = {}) => Object.entries(values).forEach(([field, value]) => add(target, field, value));
+// dailyModels is { day: { model: tokens } }: the per-day model split the digest's stacked day bars use.
+const addNested = (target, day, key, count) => { add(target[day] = target[day] || {}, key, count); };
+const addNestedAll = (target, values = {}) => Object.entries(values).forEach(([day, row]) => Object.entries(row || {}).forEach(([key, n]) => addNested(target, day, key, n)));
 
 function readSessions(dir, after) {
   const out = [];
@@ -175,7 +178,7 @@ function activityFromSession(file, from, to, names, { identifyProjects, deep, th
       project.totalTokens += tokens;
       add(project.daily, day, tokens);
       add(project.dailyTurns, day, 1);
-      if (model) add(project.models, model, tokens);
+      if (model) { add(project.models, model, tokens); addNested(project.dailyModels, day, model, tokens); }
       add(project.entrypoints, 'codex', tokens);
     }
   }
@@ -192,6 +195,9 @@ function mergeProjects(...sources) {
       const merged = projects.get(key);
       for (const key of ['totalTokens', 'sessions', 'promptCount']) merged[key] += p[key] || 0;
       for (const key of ['tokens', 'daily', 'dailyTurns', 'models', 'entrypoints', 'cache']) addCounts(merged[key], p[key]);
+      addNestedAll(merged.dailyModels, p.dailyModels);
+      // Session spans exist only for Claude; a merged project keeps their sum, or none when no source has them.
+      if (Number.isFinite(p.sessionSpanHours)) merged.sessionSpanHours = +((merged.sessionSpanHours || 0) + p.sessionSpanHours).toFixed(1);
       for (const [tool, entry] of Object.entries(p.tools || {})) addCounts(merged.tools[tool] ||= { calls: 0, fails: 0 }, entry);
       p.hours?.forEach((count, hour) => { merged.hours[hour] += count; });
       for (const root of (p.repositories || [])) if (!merged.repositories.includes(root)) merged.repositories.push(root);
@@ -215,4 +221,4 @@ function scanCodex(from, to, root = path.join(process.env.CODEX_HOME || path.joi
   return mergeProjects(readSessions(root, +from).flatMap((file) => activityFromSession(file, from, to, names, { ...options, threadNames })));
 }
 
-module.exports = { scanCodex, mergeProjects, emptyProject };
+module.exports = { scanCodex, mergeProjects, emptyProject, addNested };

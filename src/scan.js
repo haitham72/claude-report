@@ -186,6 +186,7 @@ function scanPeriod(from, to, { identifyProjects = false, deep = false } = {}) {
     const toolNames = {};
     const tools = {};
     const models = {};
+    const dayModels = {};
     const hoursHist = new Array(24).fill(0);
     const countTools = (content) => {
       for (const b of Array.isArray(content) ? content : []) {
@@ -233,7 +234,7 @@ function scanPeriod(from, to, { identifyProjects = false, deep = false } = {}) {
             const dk = dayKey(d);
             days[dk] = (days[dk] || 0) + delta;
             const m = shortModel(r.message.model);
-            if (m) models[m] = (models[m] || 0) + delta;
+            if (m) { models[m] = (models[m] || 0) + delta; ((dayModels[dk] = dayModels[dk] || {})[m] = (dayModels[dk][m] || 0) + delta); }
           }
           continue;
         }
@@ -262,7 +263,11 @@ function scanPeriod(from, to, { identifyProjects = false, deep = false } = {}) {
         prevAt = d;
 
         const model = shortModel(r.message.model);
-        if (model) models[model] = (models[model] || 0) + side + (u.output_tokens || 0);
+        if (model) {
+          const n = side + (u.output_tokens || 0);
+          models[model] = (models[model] || 0) + n;
+          (dayModels[dk] = dayModels[dk] || {})[model] = (dayModels[dk][model] || 0) + n;
+        }
         countTools(r.message.content);
       } else if (isTranscriptUser(r)) {
         for (const b of Array.isArray(r.message && r.message.content) ? r.message.content : []) {
@@ -302,7 +307,7 @@ function scanPeriod(from, to, { identifyProjects = false, deep = false } = {}) {
     const id = identifyProjects && location ? projectId(location) : undefined;
     const key = id || name;
     if (!projects.has(key)) {
-      projects.set(key, { name, id, location, tokens: { input: 0, output: 0, cacheRead: 0, cacheCreate: 0, turns: 0 }, sessions: new Set(), repositories: new Set(), activeMs: 0, titles: [], prompts: [], interruptions: [], daily: {}, dailyTurns: {}, entrypoints: {}, cache: { cold: 0, rebuilt: 0, afterIdle: 0, starts: 0 }, tools: {}, models: {}, hours: new Array(24).fill(0) });
+      projects.set(key, { name, id, location, tokens: { input: 0, output: 0, cacheRead: 0, cacheCreate: 0, turns: 0 }, sessions: new Set(), repositories: new Set(), activeMs: 0, titles: [], prompts: [], interruptions: [], daily: {}, dailyTurns: {}, dailyModels: {}, entrypoints: {}, cache: { cold: 0, rebuilt: 0, afterIdle: 0, starts: 0 }, tools: {}, models: {}, hours: new Array(24).fill(0) });
     }
     const p = projects.get(key);
     if (exchanges.length) (p.exchanges ||= []).push(...exchanges);
@@ -324,6 +329,7 @@ function scanPeriod(from, to, { identifyProjects = false, deep = false } = {}) {
       t.fails += v.fails;
     }
     for (const [k, v] of Object.entries(models)) p.models[k] = (p.models[k] || 0) + v;
+    for (const [day, row] of Object.entries(dayModels)) for (const [k, v] of Object.entries(row)) ((p.dailyModels[day] = p.dailyModels[day] || {})[k] = (p.dailyModels[day][k] || 0) + v);
     hoursHist.forEach((v, i) => { p.hours[i] += v; });
   }
 
@@ -341,6 +347,7 @@ function scanPeriod(from, to, { identifyProjects = false, deep = false } = {}) {
       titles: p.titles.sort((a, b) => a.at.localeCompare(b.at)),
       daily: p.daily,
       dailyTurns: p.dailyTurns,
+      dailyModels: p.dailyModels,
       entrypoints: p.entrypoints,
       cache: p.cache,
       tools: p.tools,

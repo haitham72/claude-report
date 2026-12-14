@@ -59,7 +59,7 @@ const state = {
 function demoDigests() {
   const labels = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', cursor: 'Cursor' };
   const week = days.slice(-7), today = days.slice(-1);
-  const sources = { claude: demoSources.claude, codex: demoSources.codex };
+  const sources = { claude: demoSources.claude, codex: demoSources.codex, antigravity: demoSources.antigravity };
   const mk = (list, src, d) => buildDigest({ projects: list, sources: src }, { days: d, labels });
   const one = (list) => ({ today: mk(list, {}, today), week: mk(list, {}, week), month: mk(list, {}, days) });
   const open = projects[0].name;

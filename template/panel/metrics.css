@@ -135,6 +135,10 @@ body.vscode-light .dcard, body.vscode-high-contrast-light .dcard {
 .dbar i { display: block; width: 100%; max-width: 26px; border-radius: 3px 3px 0 0; background: var(--daccent); opacity: .45; }
 .dbars.thin .dbar i { max-width: none; border-radius: 1px 1px 0 0; }
 .dbar.peak i { opacity: 1; }
+.dbar.stacked i { display: flex; flex-direction: column-reverse; overflow: hidden; background: none; opacity: 1; }
+.dbar.stacked i b { display: block; width: 100%; min-height: 1px; }
+/* Orange now means Anthropic, so the peak day is outlined instead of being the solid bar. */
+.dbar.stacked.peak i { outline: 1.5px solid var(--dsec); outline-offset: 1px; }
 .dbar span { font: 8px var(--mono); color: var(--dsec); margin-top: 1px; }
 .dtiles { display: flex; gap: 6px; margin-top: 10px; }
 .dtile { flex: 1; min-width: 0; background: var(--dfill); border: 1px solid var(--dline); border-radius: 8px; padding: 6px 4px; text-align: center; }
@@ -142,11 +146,14 @@ body.vscode-light .dcard, body.vscode-high-contrast-light .dcard {
 .dtile span { display: block; font: 600 7px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--dsec); margin-top: 2px; }
 .dmodels { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 9px; }
 .dmodels .dk { font: 600 8.5px var(--mono); letter-spacing: .12em; color: var(--dsec); }
-.dchip { font: 10.5px var(--vscode-font-family); border: 1px solid var(--dline); border-radius: 20px; padding: 1px 9px; white-space: nowrap; }
-.dchip.tinted { border-color: color-mix(in srgb, var(--sc) 40%, var(--dline)); }
+.dchip { font: 10.5px var(--vscode-font-family); border: 1px solid color-mix(in srgb, var(--sc, var(--mute2)) 55%, var(--dline)); background: color-mix(in srgb, var(--sc, var(--mute2)) 13%, transparent); border-radius: 20px; padding: 1px 9px; white-space: nowrap; }
 .sdot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 5px; vertical-align: 1px; background: var(--sc, var(--mute2)); }
 .dshare { margin-top: 9px; }
 .dshare-bar { display: flex; height: 5px; border-radius: 3px; overflow: hidden; background: color-mix(in srgb, var(--dline) 55%, transparent); gap: 1px; }
 .dshare-bar span { display: block; height: 100%; }
 .dshare-labels { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 3px; font: 9.5px var(--mono); color: var(--dsec); }
 .dfoot { display: flex; justify-content: space-between; gap: 8px; margin-top: 9px; padding-top: 6px; border-top: 1px solid var(--dline); font: 600 9.5px var(--mono); color: var(--dsec); }
+
+/* Company palette (one edit changes chips, bar and labels). Dark theme first, light override below. */
+:root { --v-anthropic: #E07A4F; --v-openai: #4C8DFF; --v-google: #A78BFA; --v-cursor: #B8C0CC; --v-meta: #22D3EE; --v-deepseek: #34D399; --v-xai: #F472B6; }
+body.vscode-light, body.vscode-high-contrast-light { --v-anthropic: #C2410C; --v-openai: #2563EB; --v-google: #7C3AED; --v-cursor: #64748B; --v-meta: #0891B2; --v-deepseek: #059669; --v-xai: #DB2777; }

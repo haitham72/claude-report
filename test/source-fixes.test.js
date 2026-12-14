@@ -70,6 +70,8 @@ test('claude: subagents add tokens but no sessions/prompts/time; streamed lines 
   assert.deepStrictEqual(Object.keys(p.tools).sort(), ['Edit', 'Grep', 'Read']);
   assert.ok(p.sessionSpanHours < 0.01, 'subagent time excluded');
   assert.strictEqual(p.daily['2026-03-10'], 20 + 47);
+  const split = p.dailyModels['2026-03-10'];
+  assert.strictEqual(Object.values(split).reduce((x, y) => x + y, 0), p.daily['2026-03-10'], 'per-day model split adds up to the day total');
 });
 
 test('claude: hidden records are excluded and human queued prompts are filtered, redacted and deduplicated', (t) => {

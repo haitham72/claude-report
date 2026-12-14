@@ -27,6 +27,24 @@ const TOOLS = [['Bash', 0.34, 0.03], ['Read', 0.26, 0.01], ['Edit', 0.17, 0.05],
 const MODELS = [['sonnet-5-5', 0.62], ['opus-5-5', 0.28], ['haiku-5-5', 0.1]];
 const HOURS = [0, 0, 0, 0, 0, 0, 1, 3, 8, 14, 18, 15, 9, 11, 16, 17, 13, 8, 4, 3, 2, 1, 0, 0];
 
+// Per-day model split for the stacked day bars: each day's tokens are shared across the models with a
+// day-dependent mix (so stacks differ day to day) and always add up to that day's total.
+function splitDays(daily, models, salt) {
+  const out = {};
+  Object.entries(daily).forEach(([day, total], i) => {
+    const w = models.map(([, share], j) => Math.max(0.02, share * (0.55 + 0.9 * Math.abs(Math.sin((i + 1) * (j + 2) + salt)))));
+    const sum = w.reduce((a, b) => a + b, 0);
+    let left = total;
+    out[day] = {};
+    models.forEach(([name], j) => {
+      const n = j === models.length - 1 ? left : Math.round(total * w[j] / sum);
+      out[day][name] = n;
+      left -= n;
+    });
+  });
+  return out;
+}
+
 function projectsAndDays(now) {
   const to = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
   const from = new Date(to.getFullYear(), to.getMonth(), to.getDate() - 30);
@@ -64,6 +82,7 @@ function projectsAndDays(now) {
       promptCount: p.prompts,
       daily,
       dailyTurns,
+      dailyModels: splitDays(daily, MODELS, pi),
       tools,
       models,
       hours: HOURS.map((h) => Math.round(h * p.prompts / 20)),
@@ -84,11 +103,18 @@ function scaleProject(p, f, models, span) {
   const total = tokens.input + tokens.output + tokens.cacheRead + tokens.cacheCreate;
   return {
     ...p, totalTokens: total, tokens, daily: sc(p.daily), dailyTurns: sc(p.dailyTurns),
+    dailyModels: splitDays(sc(p.daily), models, models.length),
     sessions: Math.max(1, Math.round(p.sessions * f)), promptCount: Math.max(1, Math.round(p.promptCount * f)),
     tools: Object.fromEntries(Object.entries(p.tools).map(([k, v]) => [k, { calls: Math.round(v.calls * f), fails: Math.round(v.fails * f) }])),
     models: Object.fromEntries(models.map(([n, share]) => [n, Math.round(total * share)])),
     hours: p.hours.map((h) => Math.round(h * f)), sessionSpanHours: +(p.sessionSpanHours * f * span).toFixed(1)
   };
+}
+
+function addDays(x, y) {
+  const o = {};
+  for (const src of [x, y]) for (const [day, row] of Object.entries(src || {})) for (const [m, n] of Object.entries(row)) (o[day] = o[day] || {})[m] = (o[day][m] || 0) + n;
+  return o;
 }
 
 function mergeProjects(a, b) {
@@ -97,20 +123,26 @@ function mergeProjects(a, b) {
     const q = b[i];
     return {
       ...p, totalTokens: p.totalTokens + q.totalTokens, tokens: add(p.tokens, q.tokens), daily: add(p.daily, q.daily),
-      dailyTurns: add(p.dailyTurns, q.dailyTurns), sessions: p.sessions + q.sessions, promptCount: p.promptCount + q.promptCount,
+      dailyTurns: add(p.dailyTurns, q.dailyTurns), dailyModels: addDays(p.dailyModels, q.dailyModels), sessions: p.sessions + q.sessions, promptCount: p.promptCount + q.promptCount,
       tools: Object.fromEntries(Object.keys(p.tools).map((k) => [k, { calls: p.tools[k].calls + q.tools[k].calls, fails: p.tools[k].fails + q.tools[k].fails }])),
       models: add(p.models, q.models), hours: p.hours.map((h, j) => h + q.hours[j]), sessionSpanHours: +(p.sessionSpanHours + q.sessionSpanHours).toFixed(1)
     };
   });
 }
 
+function withGoogle(list, extra) {
+  list[3] = mergeProjects([list[3]], [extra])[0];
+  return list;
+}
+
 function sourceProjects(projects) {
+  // Google's Gemini (Antigravity) is folded into the fourth project of the merged list, so the All view has three companies.
   const codex = projects.slice(0, 4).map((p, i) => scaleProject(p, [0.34, 0.3, 0.26, 0.2][i], [['gpt-5-5', 0.8], ['gpt-5-5-mini', 0.2]], 0.9));
   return {
     claude: projects, codex,
-    antigravity: [scaleProject(projects[3], 0.06, [['gemini-3-pro', 1]], 0.5)],
+    antigravity: [scaleProject(projects[3], 0.6, [['gemini-3-pro', 0.7], ['gemini-3-flash', 0.3]], 0.5)],
     cursor: [scaleProject(projects[2], 0.05, [['sonnet-5-5', 1]], 0.5)],
-    merged: mergeProjects(projects.slice(0, 4), codex).concat(projects.slice(4))
+    merged: withGoogle(mergeProjects(projects.slice(0, 4), codex), scaleProject(projects[3], 0.6, [['gemini-3-pro', 0.7], ['gemini-3-flash', 0.3]], 0.5)).concat(projects.slice(4))
   };
 }
 

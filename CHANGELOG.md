@@ -4,7 +4,9 @@ All notable changes are listed here, newest first.
 
 ## 0.13.3
 
-- Dashboard card: the model chips now carry a dot in their tool's colour, and the tool share labels use the same dots, so the thin bar under the chips reads as a legend (share of tokens by tool) instead of a quota gauge. Each model is tagged with the tool that produced most of its tokens.
+- Dashboard card: model chips now carry a dot, border and faint tint in the colour of the company that made the model (Anthropic orange, OpenAI blue, Google purple, Cursor silver, Meta cyan, DeepSeek green, xAI pink, anything else grey). The tool share bar uses the same palette (Claude Code orange, Codex blue, Antigravity purple, Cursor silver), with matching dots on its labels, so it reads as a legend for tokens by tool, not a quota gauge. The palette is one set of CSS variables in `template/panel/metrics.css`.
+- Day by day chart: each day is now a stacked bar split by company, largest at the bottom, with a per-company tooltip. The busiest day is outlined instead of solid. Per-day model data is recorded for Claude, Codex and Cursor.
+- Fixed "Time spent" showing 0h in the All view: merging Claude and Codex activity dropped the Claude session spans. Ranges where no source measures time now show a dash with an explanation instead of 0h.
 
 ## 0.13.2
 

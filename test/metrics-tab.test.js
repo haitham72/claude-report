@@ -409,15 +409,62 @@ test('digest card renders hero, tiles, models, share bar, and footer', () => {
   assert.match(html, /Claude file writes/);
 });
 
-test('digest chips and share labels carry the tool colour', () => {
+test('model names map to their company, case-insensitively; unknown names stay neutral', () => {
+  const rows = {
+    anthropic: ['claude-opus-5-5', 'opus-5-5', 'Sonnet-5-5', 'haiku-5-5', 'claude-3-haiku'],
+    openai: ['gpt-6.3-astra', 'GPT-5-5-mini', 'codex-mini', 'o3', 'o4-mini', 'o1-preview'],
+    google: ['gemini-3-pro', 'Gemini-3-flash'],
+    cursor: ['cursor-small', 'composer-1'],
+    meta: ['muse-spark', 'llama-3.3-70b'],
+    deepseek: ['deepseek-v4'],
+    xai: ['grok-5']
+  };
+  for (const [vendor, names] of Object.entries(rows)) for (const n of names) assert.strictEqual(M.vendorOf(n), vendor, n);
+  for (const n of ['qwen3-4b', 'mistral-large', 'gemma-4-12b', 'o', 'phi-4', '', null]) assert.strictEqual(M.vendorOf(n), null, String(n));
+});
+
+test('digest chips are coloured by company, the bar and labels by tool company', () => {
   const html = M.renderDigest({ week: digest }, {});
-  assert.match(html, /class="dchip tinted" style="--sc:var\(--c0\)" title="Claude · 500M tokens"><i class="sdot"><\/i>sonnet-4-5/);
-  assert.match(html, /style="--sc:var\(--c1\)" title="Codex · 70M tokens"><i class="sdot"><\/i>gpt-5/);
-  assert.match(html, /class="dchip" title="1k tokens">mystery/);
-  assert.match(html, /<span style="--sc:var\(--c0\)"><i class="sdot"><\/i>Claude 88%/);
+  assert.match(html, /class="dchip" style="--sc:var\(--v-anthropic\)" title="Anthropic · via Claude Code · 500M tokens"><i class="sdot"><\/i>sonnet-4-5/);
+  assert.match(html, /style="--sc:var\(--v-openai\)" title="OpenAI · via Codex · 70M tokens"><i class="sdot"><\/i>gpt-5/);
+  assert.match(html, /class="dchip" style="--sc:var\(--mute2\)" title="1k tokens"><i class="sdot"><\/i>mystery/);
+  assert.match(html, /background:var\(--v-anthropic\)/);
+  assert.match(html, /<span style="--sc:var\(--v-anthropic\)"><i class="sdot"><\/i>Claude 88%/);
+  assert.match(html, /<span style="--sc:var\(--v-openai\)"><i class="sdot"><\/i>Codex 12%/);
   assert.match(html, /aria-label="Share of tokens by tool"/);
   const one = M.renderDigest({ week: { ...digest, bySource: [digest.bySource[0]] } }, {});
   assert.match(one, /Claude 100%/);
+  const css = fs.readFileSync(path.join(__dirname, '..', 'template', 'panel', 'metrics.css'), 'utf8');
+  for (const hex of ['#E07A4F', '#C2410C', '#4C8DFF', '#2563EB', '#A78BFA', '#7C3AED', '#B8C0CC', '#64748B', '#22D3EE', '#0891B2', '#34D399', '#059669', '#F472B6', '#DB2777']) assert.ok(css.includes(hex), hex);
+});
+
+test('day bars stack by company, largest company at the bottom, with a per-company tooltip', () => {
+  const daily = [
+    { day: '2026-12-02', tokens: 100, prompts: 0, turns: 0, models: { 'opus-5-5': 60, 'gpt-5': 30, 'qwen3': 10 } },
+    { day: '2026-12-03', tokens: 50, prompts: 0, turns: 0, models: { 'sonnet-5-5': 50 } },
+    { day: '2026-12-04', tokens: 0, prompts: 0, turns: 0, models: {} },
+    { day: '2026-12-05', tokens: 20, prompts: 0, turns: 0 }
+  ];
+  const html = M.renderDigest({ week: { ...digest, days: daily.map((d) => d.day), daily } }, {});
+  const bars = html.match(/<div class="dbar[^"]*"[^>]*>.*?<\/i>/g);
+  assert.match(bars[0], /dbar peak stacked/);
+  assert.match(bars[0], /title="2026-12-02\nAnthropic · 60\nOpenAI · 30\nOther · 10"/);
+  assert.ok(bars[0].indexOf('--v-anthropic') < bars[0].indexOf('--v-openai') && bars[0].indexOf('--v-openai') < bars[0].indexOf('--mute2'));
+  assert.match(bars[0], /flex:60/);
+  assert.match(bars[1], /stacked/);
+  assert.match(bars[1], /<b style="flex:50;background:var\(--v-anthropic\)">/);
+  assert.doesNotMatch(bars[2], /stacked/);
+  assert.doesNotMatch(bars[3], /stacked/, 'days without a model split stay plain bars');
+});
+
+test('time spent shows a dash, not 0h, when no source measures it, and <1h for short spans', () => {
+  const tile = (spanHours) => M.renderDigest({ week: { ...digest, spanHours } }, {}).match(/<div class="dtile"[^>]*><b>([^<]*)<\/b><span>Time spent/);
+  assert.strictEqual(tile(null)[1], '\u2014');
+  assert.strictEqual(tile(0)[1], '\u2014');
+  assert.strictEqual(tile(undefined)[1], '\u2014');
+  assert.strictEqual(tile(0.3)[1], '&lt;1h');
+  assert.strictEqual(tile(45.2)[1], '45h');
+  assert.match(M.renderDigest({ week: { ...digest, spanHours: null } }, {}), /title="Time is measured from Claude session spans only; this range has none"/);
 });
 
 test('digest range tabs switch datasets and hide missing ones', () => {
