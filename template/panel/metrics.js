@@ -400,6 +400,8 @@
   var DRANGES = [['today', 'Today'], ['week', '7 days'], ['month', '30 days'], ['project', 'Project']];
   var DSOURCE_COLORS = { claude: 'var(--c0)', codex: 'var(--c1)', antigravity: 'var(--c4)', cursor: 'var(--c2)' };
 
+  var DSOURCE_LABELS = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', cursor: 'Cursor' };
+
   function money(v) {
     v = num(v);
     if (!(v > 0)) return '';
@@ -490,16 +492,20 @@
     var modelTotal = models.reduce(function (n, m) { return n + num(m.tokens); }, 0);
     if (models.length && modelTotal > 0) {
       h += '<div class="dmodels"><span class="dk">Models</span>' + models.map(function (m) {
-        return '<span class="dchip" title="' + esc(kfmt(m.tokens) + ' tokens') + '">' + esc(m.model) + '</span>';
+        var col = DSOURCE_COLORS[m.source];
+        var who = col ? (DSOURCE_LABELS[m.source] || m.source) + ' · ' : '';
+        return '<span class="dchip' + (col ? ' tinted' : '') + '"' + (col ? ' style="--sc:' + col + '"' : '') + ' title="' + esc(who + kfmt(m.tokens) + ' tokens') + '">' +
+          (col ? '<i class="sdot"></i>' : '') + esc(m.model) + '</span>';
       }).join('') + '</div>';
     }
     var sources = (Array.isArray(g.bySource) ? g.bySource : []).filter(function (s) { return num(s.tokens) > 0; });
     var stotal = sources.reduce(function (n, s) { return n + num(s.tokens); }, 0);
     if (sources.length && stotal) {
-      h += '<div class="dshare"><div class="dshare-bar">' + sources.map(function (s) {
+      h += '<div class="dshare"><div class="dshare-bar" title="Share of tokens by tool" aria-label="Share of tokens by tool" role="img">' + sources.map(function (s) {
         return '<span style="width:' + Math.max(2, num(s.tokens) / stotal * 100) + '%;background:' + (DSOURCE_COLORS[s.id] || 'var(--mute2)') + '"></span>';
       }).join('') + '</div><div class="dshare-labels">' + sources.map(function (s) {
-        return '<span>' + esc(s.label || s.id) + ' ' + Math.round(num(s.tokens) / stotal * 100) + '%</span>';
+        var col = DSOURCE_COLORS[s.id];
+        return '<span' + (col ? ' style="--sc:' + col + '"' : '') + '><i class="sdot"></i>' + esc(s.label || s.id) + ' ' + Math.round(num(s.tokens) / stotal * 100) + '%</span>';
       }).join('') + '</div></div>';
     }
     h += '<div class="dfoot"><span>Claude Report</span><span>Tracked locally in VS Code</span></div></div>';

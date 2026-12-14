@@ -46,6 +46,27 @@ function sumProjects(projects) {
   return { tokens, sessions, prompts, turns };
 }
 
+// For each model, the source id that contributed most of its tokens (ties go to the
+// alphabetically first id so the result is stable). Models no source reports are absent.
+function dominantSources(sources) {
+  const perModel = {};
+  for (const [id, list] of Object.entries(sources || {})) {
+    for (const p of Array.isArray(list) ? list : []) {
+      for (const [model, n] of Object.entries((p && p.models) || {})) {
+        const row = perModel[model] || (perModel[model] = {});
+        row[id] = (row[id] || 0) + (n || 0);
+      }
+    }
+  }
+  const out = {};
+  for (const [model, row] of Object.entries(perModel)) {
+    let best = null;
+    for (const id of Object.keys(row).sort()) if (best === null || row[id] > row[best]) best = id;
+    out[model] = best;
+  }
+  return out;
+}
+
 // scan: { projects, sources } from a days scan. days: the YYYY-MM-DD keys covered.
 // labels: { [sourceId]: display label } for the by-source rows.
 function buildDigest(scan, { days = [], labels = {} } = {}) {
@@ -97,8 +118,9 @@ function buildDigest(scan, { days = [], labels = {} } = {}) {
     spanHours += p.sessionSpanHours || 0;
     for (const [model, n] of Object.entries(p.models || {})) modelTokens[model] = (modelTokens[model] || 0) + (n || 0);
   }
+  const modelSource = dominantSources((scan && scan.sources) || {});
   const models = Object.entries(modelTokens)
-    .map(([model, n]) => ({ model, tokens: n }))
+    .map(([model, n]) => ({ model, tokens: n, source: modelSource[model] || null }))
     .sort((a, b) => b.tokens - a.tokens)
     .slice(0, 4);
   const apiValue = estimateValue(modelTokens, tokens);

@@ -103,3 +103,19 @@ test('digest carries hours, spans, models, and API value', () => {
   assert.ok(d.apiValue.value > 0);
   assert.strictEqual(d.apiValue.coverage, 1);
 });
+
+test('digest tags each model with its dominant source', () => {
+  const p = (models) => ({ name: 'P', totalTokens: 0, sessions: 0, promptCount: 0, tokens: {}, daily: {}, dailyTurns: {}, prompts: [], tools: {}, hours: [], models });
+  const d = buildDigest({
+    projects: [p({ opus: 600, shared: 500, tie: 100, orphan: 50 })],
+    sources: {
+      codex: [p({ shared: 300, tie: 50 })],
+      claude: [p({ opus: 600, shared: 200, tie: 50 })]
+    }
+  }, { days: [] });
+  const by = Object.fromEntries(d.models.map((m) => [m.model, m.source]));
+  assert.strictEqual(by.opus, 'claude');
+  assert.strictEqual(by.shared, 'codex');
+  assert.strictEqual(by.tie, 'claude', 'ties go to the alphabetically first source');
+  assert.strictEqual(by.orphan, null, 'models no source reports stay neutral');
+});

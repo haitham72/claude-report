@@ -2,6 +2,10 @@
 
 All notable changes are listed here, newest first.
 
+## 0.13.3
+
+- Dashboard card: the model chips now carry a dot in their tool's colour, and the tool share labels use the same dots, so the thin bar under the chips reads as a legend (share of tokens by tool) instead of a quota gauge. Each model is tagged with the tool that produced most of its tokens.
+
 ## 0.13.2
 
 - Marketplace page: the first image now shows the 30-day dashboard card at the top of the Metrics tab (tokens, cost at API prices, daily chart, session tiles, models, Claude and Codex split), and the plan-usage image shows the plan sections below it. Both are rendered from the real sidebar with invented data (`node design/build-metrics-image.js dashboard`).

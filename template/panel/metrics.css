@@ -143,6 +143,8 @@ body.vscode-light .dcard, body.vscode-high-contrast-light .dcard {
 .dmodels { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 9px; }
 .dmodels .dk { font: 600 8.5px var(--mono); letter-spacing: .12em; color: var(--dsec); }
 .dchip { font: 10.5px var(--vscode-font-family); border: 1px solid var(--dline); border-radius: 20px; padding: 1px 9px; white-space: nowrap; }
+.dchip.tinted { border-color: color-mix(in srgb, var(--sc) 40%, var(--dline)); }
+.sdot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 5px; vertical-align: 1px; background: var(--sc, var(--mute2)); }
 .dshare { margin-top: 9px; }
 .dshare-bar { display: flex; height: 5px; border-radius: 3px; overflow: hidden; background: color-mix(in srgb, var(--dline) 55%, transparent); gap: 1px; }
 .dshare-bar span { display: block; height: 100%; }

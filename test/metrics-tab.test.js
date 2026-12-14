@@ -391,7 +391,7 @@ const digest = {
   edits: 5502, activeDays: 4, spanHours: 45.2,
   daily: digestDays.map((day) => ({ day, tokens: day === '2026-12-03' ? 570000000 : 0, prompts: day === '2026-12-03' ? 400 : 0, turns: day === '2026-12-03' ? 500 : 0 })),
   hours: digestHours,
-  models: [{ model: 'sonnet-4-5', tokens: 500000000 }, { model: 'gpt-5', tokens: 70000000 }],
+  models: [{ model: 'sonnet-4-5', tokens: 500000000, source: 'claude' }, { model: 'gpt-5', tokens: 70000000, source: 'codex' }, { model: 'mystery', tokens: 1000, source: null }],
   apiValue: { value: 375.4, coverage: 0.9 },
   bySource: [{ id: 'claude', label: 'Claude', tokens: 500000000, sessions: 10 }, { id: 'codex', label: 'Codex', tokens: 70000000, sessions: 45 }],
   projects: [{ name: 'Alpha', tokens: 500000000, sessions: 10, prompts: 300 }, { name: 'Beta', tokens: 70000000, sessions: 45, prompts: 100 }]
@@ -407,6 +407,17 @@ test('digest card renders hero, tiles, models, share bar, and footer', () => {
   assert.ok(html.includes('>61<') && html.includes('>900<') && html.includes('>5.5k<') && html.includes('>4/7<') && html.includes('>45h<'));
   assert.match(html, /peak 570M/);
   assert.match(html, /Claude file writes/);
+});
+
+test('digest chips and share labels carry the tool colour', () => {
+  const html = M.renderDigest({ week: digest }, {});
+  assert.match(html, /class="dchip tinted" style="--sc:var\(--c0\)" title="Claude · 500M tokens"><i class="sdot"><\/i>sonnet-4-5/);
+  assert.match(html, /style="--sc:var\(--c1\)" title="Codex · 70M tokens"><i class="sdot"><\/i>gpt-5/);
+  assert.match(html, /class="dchip" title="1k tokens">mystery/);
+  assert.match(html, /<span style="--sc:var\(--c0\)"><i class="sdot"><\/i>Claude 88%/);
+  assert.match(html, /aria-label="Share of tokens by tool"/);
+  const one = M.renderDigest({ week: { ...digest, bySource: [digest.bySource[0]] } }, {});
+  assert.match(one, /Claude 100%/);
 });
 
 test('digest range tabs switch datasets and hide missing ones', () => {
