@@ -2,6 +2,10 @@
 
 All notable changes are listed here, newest first.
 
+## 0.13.2
+
+- Marketplace page: the first image now shows the 30-day dashboard card at the top of the Metrics tab (tokens, cost at API prices, daily chart, session tiles, models, Claude and Codex split), and the plan-usage image shows the plan sections below it. Both are rendered from the real sidebar with invented data (`node design/build-metrics-image.js dashboard`).
+
 ## 0.13.1
 
 - **Same digest card on every Metrics tab.** All shows the totals; Claude, Codex, Antigravity and Cursor show their own numbers in the same card. A tab without its own data shows no card instead of All's numbers.

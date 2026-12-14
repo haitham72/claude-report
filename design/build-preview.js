@@ -32,7 +32,8 @@ for (let i = 0; i < 240; i++) {
 }
 const live = { model: 'Sonnet', ctxPct: 23, fiveHour: { pct: 16, resetsAt: Math.floor(t / 1000) + 7200, seenAt: t - 90000 }, sevenDay: { pct: 28, resetsAt: Math.floor(t / 1000) + 300000, seenAt: t - 90000 }, stale: false, updatedAt: t - 90000, source: 'hook' };
 
-const projects = DEMO ? demoData.projects : scanDays(30);
+const demoSources = DEMO ? require('./demo-data').sourceProjects(demoData.projects) : null;
+const projects = DEMO ? demoSources.merged : scanDays(30);
 const state = {
   version: `v${version}`,
   connected: true,
@@ -48,9 +49,37 @@ const state = {
   reportProjects: projects.filter((p) => p.promptCount > 0).map((p) => ({ name: p.name, prompts: p.promptCount, tokens: p.totalTokens, eligible: p.promptCount >= 1 })),
   live,
   metrics: buildMetricsData({ projects, days, live, history: DEMO ? require('./demo-data').planHistory(t) : history, openProject: projects[0] && projects[0].name }),
-  digests: { all: { week: buildDigest({ projects, sources: { claude: projects } }, { days: days.slice(-7), labels: { claude: 'Claude' } }) } },
+  digests: DEMO ? demoDigests() : { all: { week: buildDigest({ projects, sources: { claude: projects } }, { days: days.slice(-7), labels: { claude: 'Claude' } }) } },
+  ...(DEMO ? { metricSources: demoMetricSources() } : {}),
   ...(DEMO ? demoExtras() : {})
 };
+
+// Invented digest card datasets for every range tab and source chip (DEMO mode only), built with the real
+// buildDigest from the invented projects so the card shows what the sidebar shows after a scan.
+function demoDigests() {
+  const labels = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', cursor: 'Cursor' };
+  const week = days.slice(-7), today = days.slice(-1);
+  const sources = { claude: demoSources.claude, codex: demoSources.codex };
+  const mk = (list, src, d) => buildDigest({ projects: list, sources: src }, { days: d, labels });
+  const one = (list) => ({ today: mk(list, {}, today), week: mk(list, {}, week), month: mk(list, {}, days) });
+  const open = projects[0].name;
+  return {
+    all: {
+      today: mk(projects, sources, today), week: mk(projects, sources, week), month: mk(projects, sources, days),
+      project: { ...mk(projects.filter((p) => p.name === open), {}, week), project: open }
+    },
+    claude: one(demoSources.claude), codex: one(demoSources.codex),
+    antigravity: one(demoSources.antigravity), cursor: one(demoSources.cursor)
+  };
+}
+function demoMetricSources() {
+  const plan = { claude: true, codex: true, antigravity: true, cursor: false };
+  const labels = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', cursor: 'Cursor' };
+  return ['claude', 'codex', 'antigravity', 'cursor'].map((id) => ({
+    id, label: labels[id], plan: plan[id],
+    metrics: buildMetricsData({ projects: demoSources[id], days, live, history: [], openProject: projects[0].name, showUsageTrend: plan[id] })
+  }));
+}
 
 // Invented plan windows, session usage and Codex gauges so the new Metrics
 // sections render in the browser preview. DEMO mode only.
@@ -124,7 +153,7 @@ const host = `
     });
   }
   window.acquireVsCodeApi = function () {
-    var st = /[?&]card/.test(location.search) ? { tab: 'metrics' } : null;
+    var st = /[?&]card/.test(location.search) ? { tab: 'metrics', drange: 'month', metricSource: 'all' } : null;
     return { getState: function () { return st; }, setState: function (x) { st = x; }, postMessage: function (m) {
       if (NOREPLY) return;
       if (m.cmd === 'ready' || m.cmd === 'refresh') later(30, function () { send({ type: 'state', d: D }); });
@@ -138,7 +167,7 @@ const host = `
   };
   var dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
   // This script sits in <head>, where document.body does not exist yet, so the first call waits for the parser.
-  if (/[?&]card/.test(location.search)) { document.documentElement.className = 'card'; var th = /[?&]theme=(light|dark)/.exec(location.search); if (th) document.documentElement.setAttribute('data-theme', th[1]); }
+  if (/[?&]card/.test(location.search)) { document.documentElement.className = /[?&]plan/.test(location.search) ? 'card plan' : 'card'; var th = /[?&]theme=(light|dark)/.exec(location.search); if (th) document.documentElement.setAttribute('data-theme', th[1]); }
   function theme() { if (!document.body) return; var l = document.documentElement.getAttribute('data-theme') === 'light' || (document.documentElement.getAttribute('data-theme') !== 'dark' && dark && !dark.matches); document.body.className = l ? 'vscode-light' : 'vscode-dark'; }
   document.addEventListener('DOMContentLoaded', theme); theme(); if (dark && dark.addEventListener) dark.addEventListener('change', theme);
   new MutationObserver(theme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
@@ -165,7 +194,7 @@ html,body{height:100%;background:var(--vscode-editor-background)!important}
 .status .t{padding:0 6px 0 3px}
 .ok{color:#34c759}.mid{color:#ff9f0a}.hot{color:#ff453a}
 .sbwrap{border:1px solid var(--sb-line);border-radius:4px;overflow:hidden;max-width:480px}
-html.card .editor{display:none}.cardbar{display:none}html.card .cardbar{display:flex;grid-row:2;grid-column:1;align-items:center;height:24px;padding:0 6px;background:var(--sb-bg);border-top:1px solid var(--sb-line);color:var(--sb-fg);font-size:12px;white-space:nowrap}.cardbar span{padding:0 4px}html.card .win{grid-template-columns:1fr;height:100vh}html.card .side{border-right:0;overflow:hidden}
+html.plan .dcard{display:none}html.card .dbars.thin .dbar span{display:none}html.card .editor{display:none}.cardbar{display:none}html.card .cardbar{display:flex;grid-row:2;grid-column:1;align-items:center;height:24px;padding:0 6px;background:var(--sb-bg);border-top:1px solid var(--sb-line);color:var(--sb-fg);font-size:12px;white-space:nowrap}.cardbar span{padding:0 4px}html.card .win{grid-template-columns:1fr;height:100vh}html.card .side{border-right:0;overflow:hidden}
 @media (max-width:720px){.win{grid-template-columns:1fr;height:auto}.side{max-height:none}.editor{grid-row:2}.status{grid-row:3}}
 </style>`;
 

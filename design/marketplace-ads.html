@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=1280">
 <title>Claude Report marketplace images</title>
 <!-- Designed images for the README, which is also the Marketplace page. All content is invented.
-     Each artboard is chosen by the hash: #cover (1280x640), #metrics, #report, #advice (1280x720).
+     Each artboard is chosen by the hash: #cover (1280x640), #dashboard, #metrics, #report, #advice (1280x720).
      Render each at its size with a device scale factor of 2 into media/marketplace/<name>.png (node design/build-metrics-image.js <name>). -->
 <style>
   :root { --bg: #111113; --card: #1a1a1d; --line: #2c2c31; --fill: #26262b; --fg: #f4f4f6; --sec: #9d9da6; --accent: #6cb0ff; --ok: #5fd07a; --warn: #f0b24a; --del: #ff7b72;
@@ -37,6 +37,10 @@
   .panel-frame { flex: none; width: 374px; height: 646px; overflow: hidden; border-radius: 14px; border: 1px solid var(--line); background: #181818; }
   .panel-frame iframe { display: block; border: 0; width: 340px; height: 587px; transform: scale(1.1); transform-origin: top left; }
   #metrics { justify-content: center; }
+  /* Dashboard: the same sidebar at a larger scale, so the digest card at the top of the Metrics tab reads at README width */
+  #dashboard .panel-frame { width: 514px; height: 648px; }
+  #dashboard .panel-frame iframe { width: 370px; height: 469px; transform: scale(1.38); }
+  #dashboard { justify-content: center; }
   /* Report and coaching */
   #report, #advice { --bg: #f7f4eb; --card: #fffef9; --line: #ddd4bf; --fg: #2e2819;
     --sec: #615740; --ok: #39512a; --warn: #6c4017; --accent: #624b12; color: var(--fg); background: var(--bg); }
@@ -64,13 +68,22 @@
   <div class="sources"><span>Claude Code</span><span>Codex</span><span>Antigravity</span><span>Cursor</span></div>
 </section>
 
+<section class="board feature" id="dashboard">
+  <div class="words">
+    <h2>See your AI coding month at a glance.</h2>
+    <p>Tokens, cost at API prices, sessions, messages and models for Claude, Codex, Antigravity and Cursor, in one card.</p>
+  </div>
+  <!-- The real sidebar Metrics tab (digest card first), rendered from the product template with invented data. -->
+  <div class="panel-frame"><iframe src="demo-preview.html?card&theme=dark" title="Claude Report sidebar, Metrics tab digest card, with invented data" scrolling="no"></iframe></div>
+</section>
+
 <section class="board feature" id="metrics">
   <div class="words">
     <h2>Know where your plan stands.</h2>
     <p>Five-hour and weekly usage, burn rate and trend in the sidebar, and small bars in the status bar.</p>
   </div>
   <!-- The real sidebar Metrics tab and status bar, rendered from the product template with invented data (DEMO=1 node design/build-preview.js). -->
-  <div class="panel-frame"><iframe src="demo-preview.html?card&theme=dark" title="Claude Report sidebar, Metrics tab, with invented data" scrolling="no"></iframe></div>
+  <div class="panel-frame"><iframe src="demo-preview.html?card&plan&theme=dark" title="Claude Report sidebar, Metrics tab, with invented data" scrolling="no"></iframe></div>
 </section>
 
 <section class="board feature" id="report">

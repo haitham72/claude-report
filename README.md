@@ -6,6 +6,8 @@
   <a href="https://github.com/haitham72/claude-report/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
 </p>
 
+<p align="center"><img src="media/marketplace/dashboard.png" alt="The Claude Report Metrics tab opens with a card for your last 30 days: total tokens, cost at API prices, a day-by-day token chart with weekly resets, sessions, messages, file edits, active days, time spent, models and a Claude and Codex split, with source filters for Claude, Codex, Antigravity and Cursor."><br><em>See your last 30 days of AI coding at a glance, tracked locally in your editor.</em></p>
+
 Claude Report shows your Claude Code, Codex, Antigravity and Cursor usage inside your editor and turns a month of sessions into a one-page report on what you shipped, time saved, what got in the way, and next steps. It works in VS Code, Cursor, Windsurf, Antigravity and other Open VSX editors.
 
 <p align="center"><img src="media/marketplace/metrics.png" alt="The Claude Report sidebar Metrics tab shows five-hour and weekly plan usage with reset times, burn rate, 24-hour and 7-day trend charts, and usage bars in the status bar."><br><em>Check your Claude plan usage, burn rate and trend without leaving the editor.</em></p>

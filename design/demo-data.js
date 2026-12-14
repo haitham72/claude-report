@@ -68,10 +68,50 @@ function projectsAndDays(now) {
       models,
       hours: HOURS.map((h) => Math.round(h * p.prompts / 20)),
       cache: { cold: Math.round(turns / 300), rebuilt: Math.round(totalTokens * 0.004), afterIdle: Math.round(turns / 330), starts: Math.round(p.prompts / 5) },
+      sessionSpanHours: +(p.prompts * 1.6).toFixed(1),
       prompts: []
     };
   });
   return { projects, days };
+}
+
+// Per-source project lists for the Metrics digest card: Claude is the demo projects above, Codex a smaller
+// invented share of the same projects, Antigravity and Cursor one small project each. `merged` sums
+// Claude and Codex per project, the way the real scan combines sources.
+function scaleProject(p, f, models, span) {
+  const sc = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, Math.round(v * f)]));
+  const tokens = Object.fromEntries(Object.entries(p.tokens).map(([k, v]) => [k, Math.round(v * f)]));
+  const total = tokens.input + tokens.output + tokens.cacheRead + tokens.cacheCreate;
+  return {
+    ...p, totalTokens: total, tokens, daily: sc(p.daily), dailyTurns: sc(p.dailyTurns),
+    sessions: Math.max(1, Math.round(p.sessions * f)), promptCount: Math.max(1, Math.round(p.promptCount * f)),
+    tools: Object.fromEntries(Object.entries(p.tools).map(([k, v]) => [k, { calls: Math.round(v.calls * f), fails: Math.round(v.fails * f) }])),
+    models: Object.fromEntries(models.map(([n, share]) => [n, Math.round(total * share)])),
+    hours: p.hours.map((h) => Math.round(h * f)), sessionSpanHours: +(p.sessionSpanHours * f * span).toFixed(1)
+  };
+}
+
+function mergeProjects(a, b) {
+  const add = (x, y) => { const o = { ...x }; for (const [k, v] of Object.entries(y)) o[k] = (o[k] || 0) + v; return o; };
+  return a.map((p, i) => {
+    const q = b[i];
+    return {
+      ...p, totalTokens: p.totalTokens + q.totalTokens, tokens: add(p.tokens, q.tokens), daily: add(p.daily, q.daily),
+      dailyTurns: add(p.dailyTurns, q.dailyTurns), sessions: p.sessions + q.sessions, promptCount: p.promptCount + q.promptCount,
+      tools: Object.fromEntries(Object.keys(p.tools).map((k) => [k, { calls: p.tools[k].calls + q.tools[k].calls, fails: p.tools[k].fails + q.tools[k].fails }])),
+      models: add(p.models, q.models), hours: p.hours.map((h, j) => h + q.hours[j]), sessionSpanHours: +(p.sessionSpanHours + q.sessionSpanHours).toFixed(1)
+    };
+  });
+}
+
+function sourceProjects(projects) {
+  const codex = projects.slice(0, 4).map((p, i) => scaleProject(p, [0.34, 0.3, 0.26, 0.2][i], [['gpt-5-5', 0.8], ['gpt-5-5-mini', 0.2]], 0.9));
+  return {
+    claude: projects, codex,
+    antigravity: [scaleProject(projects[3], 0.06, [['gemini-3-pro', 1]], 0.5)],
+    cursor: [scaleProject(projects[2], 0.05, [['sonnet-5-5', 1]], 0.5)],
+    merged: mergeProjects(projects.slice(0, 4), codex).concat(projects.slice(4))
+  };
 }
 
 const SESSIONS = [
@@ -328,4 +368,4 @@ function marketplaceReport() {
   return { ...data, previousMonth: { label: 'October 2026', saved: 29 } };
 }
 
-module.exports = { demo, planHistory, onePageDemo, marketplaceReport };
+module.exports = { sourceProjects, demo, planHistory, onePageDemo, marketplaceReport };
