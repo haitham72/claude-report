@@ -124,7 +124,7 @@ const host = `
     });
   }
   window.acquireVsCodeApi = function () {
-    var st = null;
+    var st = /[?&]card/.test(location.search) ? { tab: 'metrics' } : null;
     return { getState: function () { return st; }, setState: function (x) { st = x; }, postMessage: function (m) {
       if (NOREPLY) return;
       if (m.cmd === 'ready' || m.cmd === 'refresh') later(30, function () { send({ type: 'state', d: D }); });
@@ -138,6 +138,7 @@ const host = `
   };
   var dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
   // This script sits in <head>, where document.body does not exist yet, so the first call waits for the parser.
+  if (/[?&]card/.test(location.search)) { document.documentElement.className = 'card'; var th = /[?&]theme=(light|dark)/.exec(location.search); if (th) document.documentElement.setAttribute('data-theme', th[1]); }
   function theme() { if (!document.body) return; var l = document.documentElement.getAttribute('data-theme') === 'light' || (document.documentElement.getAttribute('data-theme') !== 'dark' && dark && !dark.matches); document.body.className = l ? 'vscode-light' : 'vscode-dark'; }
   document.addEventListener('DOMContentLoaded', theme); theme(); if (dark && dark.addEventListener) dark.addEventListener('change', theme);
   new MutationObserver(theme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
@@ -164,9 +165,13 @@ html,body{height:100%;background:var(--vscode-editor-background)!important}
 .status .t{padding:0 6px 0 3px}
 .ok{color:#34c759}.mid{color:#ff9f0a}.hot{color:#ff453a}
 .sbwrap{border:1px solid var(--sb-line);border-radius:4px;overflow:hidden;max-width:480px}
+html.card .editor{display:none}.cardbar{display:none}html.card .cardbar{display:flex;grid-row:2;grid-column:1;align-items:center;height:24px;padding:0 6px;background:var(--sb-bg);border-top:1px solid var(--sb-line);color:var(--sb-fg);font-size:12px;white-space:nowrap}.cardbar span{padding:0 4px}html.card .win{grid-template-columns:1fr;height:100vh}html.card .side{border-right:0;overflow:hidden}
 @media (max-width:720px){.win{grid-template-columns:1fr;height:auto}.side{max-height:none}.editor{grid-row:2}.status{grid-row:3}}
 </style>`;
 
+// The real status bar items (src/statusbar.js) for the same live reading, shown under the sidebar in ?card mode.
+const { statusItems } = require('../src/statusbar');
+const cardBar = '<div class="cardbar">' + statusItems(live, {}).map((i) => '<span' + (i.color ? ' style="color:' + i.color + '"' : '') + '>' + i.text + '</span>').join('') + '</div>';
 const bar = (items) => `<div class="sbwrap"><div class="status">${items}</div></div>`;
 const ring = (cls, glyph, label) => `<span class="g ${cls}">${glyph}</span><span class="t">${label}</span>`;
 const statusMock = `
@@ -179,7 +184,7 @@ ${bar(`<span>Sonnet</span>${ring('hot', '●', '5h 91%')}${ring('mid', '◕', '7
 // The host script goes first: the sidebar script asks for the VS Code API as soon as it runs.
 const html = `${chrome}
 <script>${host}</script>
-<div class="win"><div class="side" id="side">${buildPanelHtml()}</div>
+<div class="win"><div class="side" id="side">${buildPanelHtml()}</div>${cardBar}
 <div class="editor"><h1>Claude Report sidebar preview</h1>
 <p>Try the three tabs on the left. Create report runs a simulated report so you can see the live progress. Token, tool, model and hour figures are your real last 30 days; plan usage and the trend are sample values.</p>${statusMock}</div></div>`;
 
