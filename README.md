@@ -8,9 +8,9 @@
 
 Claude Report shows your Claude Code, Codex, Antigravity and Cursor usage inside your editor and turns a month of sessions into a one-page report on what you shipped, time saved, what got in the way, and next steps. It works in VS Code, Cursor, Windsurf, Antigravity and other Open VSX editors.
 
-<p align="center"><img src="media/marketplace/report.gif" alt="A sample one-page report opens Details, then edits an item in What didn’t work and applies a comment to a Next month item with Sonnet."><br><em>Open Details, then edit and comment directly on the one-pager.</em></p>
+<p align="center"><img src="media/marketplace/metrics.png" alt="The Claude Report sidebar Metrics tab shows five-hour and weekly plan usage with reset times, burn rate, 24-hour and 7-day trend charts, and usage bars in the status bar."><br><em>Check your Claude plan usage, burn rate and trend without leaving the editor.</em></p>
 
-<p align="center"><img src="media/marketplace/metrics.png" alt="Know where your plan stands: five-hour and weekly usage, burn rate, a trend colored by level that marks early refills, and small bars in the status bar"></p>
+<p align="center"><img src="media/marketplace/report.gif" alt="A sample one-page report opens Details, then edits an item in What didn’t work and applies a comment to a Next month item with Sonnet."><br><em>Open Details, then edit and comment directly on the one-pager.</em></p>
 
 <p align="center"><img src="media/marketplace/report.png" alt="One-page monthly report with a colour-coded project strip, three timed examples with sources and speed-up bars, next steps, and a comparison with the previous month."><br><em>Share one page with the work, timing, and next steps.</em></p>
 

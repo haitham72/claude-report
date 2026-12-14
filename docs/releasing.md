@@ -50,7 +50,7 @@ This writes `design/demo-preview.html` (the real sidebar inside a mock editor, w
 
 The README is also the Marketplace page. Its images in `media/marketplace/` are designed, not screenshots:
 
-- `cover.png`, `metrics.png`, `report.png` and `advice.png` come from `design/marketplace-ads.html`. Build the synthetic preview first so the report artboard can load `demo-report.html`. Open `#cover` at 1280 by 640, or `#metrics`, `#report` or `#advice` at 1280 by 720. Use a device scale factor of 2 and save each as `media/marketplace/<name>.png`.
+- `cover.png`, `metrics.png`, `report.png` and `advice.png` come from `design/marketplace-ads.html`. Build the synthetic preview first so the report artboard can load `demo-report.html`. Open `#cover` at 1280 by 640, or `#metrics`, `#report` or `#advice` at 1280 by 720. Use a device scale factor of 2 and save each as `media/marketplace/<name>.png`. `node design/build-metrics-image.js <name>` does this headlessly with Edge or Chrome (the `#metrics` artboard embeds the real sidebar from `demo-preview.html?card`, so build the preview first).
 - Build `report.gif` with `node design/build-gif.js`. It needs Node 22+, Chrome or Edge, and `ffmpeg` on the PATH. The script builds the real report and editor from invented data and simulates the response when the demo applies a comment with Sonnet. Review stills are written to the ignored `design/samples/marketplace/` directory.
 
 The full manual is `docs/guide.md`; its screenshots stay in `media/screenshots/`.

@@ -4,6 +4,7 @@ All notable changes are listed here, newest first.
 
 ## 0.12.10
 
+- Marketplace page: the usage image now shows the current sidebar Metrics tab and status bar, rendered from the real panel with invented data (`node design/build-metrics-image.js`).
 - **Unslop Metrics.** Shorter UI copy; less verbose runtime-log detail; zero cache fields hidden; no truth removed (`notSeen`, `estimated`, `not reported`, `failed`, `unknown`, `stale`, source limits, caveats).
 - Added `pw-session` session progress separate from `pw-bar` measured attribution. `pw-bar` `pw-empty` `No measured change`; no fake progress; `estimated` label-only.
 - Green→yellow→red gradient, moderate saturation. `--progress-green`, `--progress-yellow`, `--progress-red`, `--progress-gradient`. `pw-session`, `.pw-seg`, `.plan-track`, sparkline `trendColor`; `pw-report`/`pw-unexplained` unchanged. `role="progressbar"`.
